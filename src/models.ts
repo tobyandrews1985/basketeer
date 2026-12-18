@@ -118,12 +118,13 @@ export interface Basket {
 export interface BasketUpdateResult {
   /** The basket after the update (and after any rollback of unavailable lines). */
   basket: Basket;
-  /** SKUs Tesco rejected outright (`updates.items[].successful === false`). */
+  /** SKUs Tesco rejected outright, including rejected unavailable-line cleanup. */
   rejected: string[];
   /**
    * SKUs unavailable for the basket's slot/store (`isForSale` false). Tesco
    * accepts these silently then drops them at checkout, so the client has
-   * already rolled these lines back — see {@link Product.available}.
+   * attempted to roll these lines back. Check `rejected` for failed cleanup
+   * and `basket` for the resulting state — see {@link Product.available}.
    */
   unavailable: string[];
 }
