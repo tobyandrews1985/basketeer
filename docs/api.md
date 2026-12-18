@@ -50,9 +50,12 @@ Tesco image URLs usually include `h` and `w` query parameters. `resizeImageUrl(u
 `getProduct(sku)` and `getProducts(skus)` expose `ingredients: string[] | null`
 and `allergens: { name: string; values: string[] }[] | null`. The CLI returns
 these on `product <sku>` and `products <sku...>` (up to 15 unique SKUs per request).
-MCP product lookup and hydrated nutrition-search output expose these fields too,
-including through `select`. Ordinary search results are not hydrated; use their
-SKUs for the batched detail lookup.
+MCP `basketeer_product` returns these fields in its full output;
+`basketeer_search_by_nutrition` also supports selecting them through `select`.
+Ordinary search results are not hydrated; use their SKUs for the batched detail
+lookup. Match batch results by SKU, not position: duplicates and missing products
+are omitted. Use product detail lookups for exhaustive dietary filtering rather
+than nutrition search, which applies its own nutrition filters.
 
 ```sh
 basketeer products 254946995 282822189 | jq '.[] | {sku, title, ingredients, allergens}'
@@ -68,6 +71,9 @@ only means no declarations were supplied, not that a product is allergen-free.
 This output does not certify suitability or infer gluten/dairy-free status.
 Check the current package label before consumption; formulations and online data
 can differ. Future substitutions must be checked separately.
+
+TypeScript consumers constructing `Product` values must now supply both fields
+(use `null` when unknown); existing hand-written fixtures may need updating.
 
 ## Nutrition
 

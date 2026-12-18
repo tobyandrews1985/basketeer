@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { ApiKeyError, AuthExpiredError, GraphQLRequestError, RateLimitedError } from "./errors.js";
+import {
+  ApiKeyError,
+  AuthExpiredError,
+  GraphQLRequestError,
+  NotFoundError,
+  RateLimitedError,
+} from "./errors.js";
 import { DEFAULT_MARKET, type Market } from "./market.js";
 import { ENDPOINT, PUBLIC_API_KEY } from "./operations.js";
 
@@ -158,12 +164,6 @@ export class GraphQLTransport {
       throw new RateLimitedError(429, "Tesco returned 429 (rate limited) — backing off.");
     }
 
-    if (!res.ok) {
-      // A JSON error page need not contain GraphQL `errors`. Never turn an
-      // unsuccessful HTTP response into empty data or acknowledge a mutation.
-      throw new GraphQLRequestError([{ message: `HTTP ${res.status}: request failed` }]);
-    }
-
     let json: unknown;
     try {
       json = JSON.parse(text);
@@ -173,7 +173,38 @@ export class GraphQLTransport {
       ]);
     }
     const first = Array.isArray(json) ? json[0] : json;
-    return (first ?? {}) as { data?: unknown; errors?: unknown[] };
+    const result = (first ?? {}) as { data?: unknown; errors?: unknown[] };
+    if (!res.ok) {
+      const errors = result.errors;
+      // Preserve structured errors (including nested 401s) for execute()'s
+      // existing error/refresh handling, even when the HTTP status is not 2xx.
+      if (
+        Array.isArray(errors) &&
+        errors.length > 0 &&
+        errors.every(
+          (error) => error !== null && typeof error === "object" && !Array.isArray(error),
+        )
+      )
+        return result;
+
+      // Keep the documented missing-SKU contract, but do not confuse an
+      // endpoint 404 or a failed basket request with a missing product.
+      if (
+        res.status === 404 &&
+        op.operationName === "GetProduct" &&
+        (errors == null || (Array.isArray(errors) && errors.length === 0)) &&
+        result.data !== null &&
+        typeof result.data === "object" &&
+        !Array.isArray(result.data) &&
+        (result.data as Record<string, unknown>).product === null
+      )
+        throw new NotFoundError(`No product found for SKU ${op.variables.tpnc}`);
+
+      // JSON error pages need not carry GraphQL errors. Never treat these
+      // failures as empty data or acknowledge a mutation based on them.
+      throw new GraphQLRequestError([{ message: `HTTP ${res.status}: request failed` }]);
+    }
+    return result;
   }
 
   /**
