@@ -1,0 +1,182 @@
+{
+  "capturedAt": "2026-12-18",
+  "market": "uk",
+  "source": "Anonymous Tesco product API; product-page labels checked separately. Only relevant public fields retained.",
+  "products": [
+    {
+      "sku": "321826765",
+      "sourceUrl": "https://www.tesco.com/shop/en-GB/products/321826765",
+      "case": "Product page labels gluten-free, milk-free and vegan; API also retains a soya precaution.",
+      "product": {
+        "tpnc": "321826765",
+        "title": "Tesco Free From Shortbread Biscuits 160g",
+        "details": {
+          "ingredients": [
+            "<p><strong>INGREDIENTS:</strong> Maize Starch",
+            "Gluten Free <strong>Oat </strong>Flour",
+            "Sugar",
+            "Palm Oil",
+            "Rapeseed Oil",
+            "Dextrose",
+            "Salt",
+            "Flavourings",
+            "Emulsifier (Mono- and Diglycerides of Fatty Acids)",
+            "Colours (Beta-Carotene",
+            "Annatto Bixin",
+            "Curcumin).</p>"
+          ],
+          "allergens": [
+            {
+              "name": "Other Allergen Info",
+              "values": ["May contain soya. For allergens, see ingredients in bold."]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sku": "307144095",
+      "sourceUrl": "https://www.tesco.com/shop/en-GB/products/307144095",
+      "case": "Product page explicitly describes dairy/gluten-free and vegan; API includes suitability wording.",
+      "product": {
+        "tpnc": "307144095",
+        "title": "Nomo Vegan & Free From Caramel Chocolate Bar 38g",
+        "details": {
+          "ingredients": [
+            "Sugar",
+            "Cocoa Butter*",
+            "Invert Sugar Syrup",
+            "Rice Powder (Dried Rice Syrup",
+            "Rice Starch",
+            "Rice Flour)",
+            "Cocoa Mass*",
+            "Inulin",
+            "Shea Oil",
+            "Humectant (Vegetable Glycerol)",
+            "Glucose Syrup",
+            "Emulsifier (Lecithins)",
+            "Sea Salt",
+            "Flavourings",
+            "*Rainforest Alliance Certified"
+          ],
+          "allergens": [
+            {
+              "name": "Other Allergen Info",
+              "values": ["Suitable for people with Milk, Egg, Gluten, Peanut and Tree Nut allergy."]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sku": "309177185",
+      "sourceUrl": "https://www.tesco.com/shop/en-GB/products/309177185",
+      "case": "Vegan product with milk cross-contact wording split over two HTML-bearing values.",
+      "product": {
+        "tpnc": "309177185",
+        "title": "Galaxy Vegan Instant Hot Chocolate 250G",
+        "details": {
+          "ingredients": [
+            "Sugar",
+            "Maltodextrin",
+            "Dried Glucose Syrup",
+            "Fat Reduced Cocoa Powder (10%)",
+            "Coconut Oil",
+            "<strong>Soya</strong> Protein",
+            "Stabilisers (E412",
+            "E466",
+            "E340iii)",
+            "Flavourings",
+            "Anti-Caking Agents (E551",
+            "E341iii)",
+            "Salt",
+            "Potassium Chloride",
+            "Emulsifier (E472e)",
+            "Magnesium Sulphate",
+            "Modified Starch",
+            "Sweetener (E955)"
+          ],
+          "allergens": [
+            {
+              "name": "Other Allergen Info",
+              "values": [
+                "<strong>May contain Milk.",
+                "This product is made to a Vegan recipe but it is manufactured in a factory that uses Milk, so it is not suitable for people with a Milk allergy.</strong>"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sku": "313523749",
+      "sourceUrl": "https://www.tesco.com/shop/en-GB/products/313523749",
+      "case": "Vegan product with a nuts-and-milk-traces precaution.",
+      "product": {
+        "tpnc": "313523749",
+        "title": "Lindt Classic Vegan Caramel Sea Salt Chocolate Bar 100G",
+        "details": {
+          "ingredients": [
+            "Sugar",
+            "Cocoa Butter",
+            "Cocoa Mass",
+            "Maltodextrin",
+            "ALMONDS (9%)",
+            "Glucose Syrup",
+            "OAT Flour* (4%)",
+            "Millet Syrup (3",
+            "6%)",
+            "Salt (0",
+            "5%)",
+            "Emulsifier (SOYA Lecithin)",
+            "Natural Flavourings *Gluten Free Oat",
+            "Cocoa product contains: Cocoa solids: 35% minimum",
+            "For Allergens see ingredients in Upper Case"
+          ],
+          "allergens": [
+            {
+              "name": "Other Allergen Info",
+              "values": ["<strong>May contain HAZELNUTS, other NUTS and traces MILK</strong>"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "sku": "264375347",
+      "sourceUrl": "https://www.tesco.com/shop/en-GB/products/264375347",
+      "case": "HTML-uppercase milk precaution; not used as proof of vegan status.",
+      "product": {
+        "tpnc": "264375347",
+        "title": "Oreo Vanilla Cookie Chocolate Sandwich Biscuits 154G",
+        "details": {
+          "ingredients": [
+            "<strong>WHEAT</strong> flour",
+            "sugar",
+            "palm oil",
+            "rapeseed oil",
+            "<strong>WHEAT</strong> starch",
+            "fat reduced cocoa powder 4",
+            "7 %",
+            "glucose-fructose syrup",
+            "raising agents (ammonium carbonates",
+            "potassium carbonates",
+            "sodium carbonates)",
+            "salt",
+            "emulsifier (<strong>SOYA</strong> lecithins)",
+            "acidity regulator (sodium hydroxide)",
+            "flavourings"
+          ],
+          "allergens": [
+            {
+              "name": "Other Allergen Info",
+              "values": [
+                "<strong>MAY CONTAIN MILK.</strong><strong>For allergens see ingredients in Bold</strong>"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -134,7 +134,7 @@ export function buildServer(client: Basketeer): McpServer {
 
   server.tool(
     "basketeer_product",
-    "Fetch one product by SKU (tpnc), including price, pack size, promotions, quantityRules (weight/bulk buy/catch weight options), and nutrition.",
+    "Fetch one product by SKU (tpnc), including price, pack size, promotions, quantityRules (weight/bulk buy/catch weight options), nutrition, ingredients, and full allergen declarations including precautionary wording.",
     { sku: z.string().describe("The product SKU (tpnc), e.g. from a search result.") },
     { readOnlyHint: true },
     ({ sku }) => run(() => client.getProduct(sku)),
