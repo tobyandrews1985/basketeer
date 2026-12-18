@@ -72,8 +72,10 @@ This output does not certify suitability or infer gluten/dairy-free status.
 Check the current package label before consumption; formulations and online data
 can differ. Future substitutions must be checked separately.
 
-TypeScript consumers constructing `Product` values must now supply both fields
-(use `null` when unknown); existing hand-written fixtures may need updating.
+The two fields are optional and nullable on the public `Product` interface, so
+existing hand-written values and fixtures can omit them. The parser still always
+emits both fields, using `null` for absent or malformed source data. Consumers
+must treat either `undefined` or `null` as unknown, not as an allergen-free claim.
 
 ## Nutrition
 
