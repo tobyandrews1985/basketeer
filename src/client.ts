@@ -439,7 +439,11 @@ export class Basketeer {
         unavailable.map((id) => ({ id, newValue: 0 })),
         orderId,
       );
-      return { basket: rollback.basket, rejected, unavailable };
+      return {
+        basket: rollback.basket,
+        rejected: [...new Set([...rejected, ...rollback.rejected])],
+        unavailable,
+      };
     }
     return { basket, rejected, unavailable };
   }

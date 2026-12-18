@@ -158,6 +158,12 @@ export class GraphQLTransport {
       throw new RateLimitedError(429, "Tesco returned 429 (rate limited) — backing off.");
     }
 
+    if (!res.ok) {
+      // A JSON error page need not contain GraphQL `errors`. Never turn an
+      // unsuccessful HTTP response into empty data or acknowledge a mutation.
+      throw new GraphQLRequestError([{ message: `HTTP ${res.status}: request failed` }]);
+    }
+
     let json: unknown;
     try {
       json = JSON.parse(text);

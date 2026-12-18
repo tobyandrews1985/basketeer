@@ -7,6 +7,7 @@
  * accessors, tolerates nulls/missing fields, and never throws on a sparse array.
  */
 import type {
+  AllergenDeclaration,
   Basket,
   BasketLine,
   BookedSlot,
@@ -94,6 +95,24 @@ function parseQuantityRules(v: Raw): ProductQuantityRules {
   };
 }
 
+/** Do not silently discard a malformed entry from a safety-relevant declaration. */
+function stringList(v: unknown): string[] | null {
+  return Array.isArray(v) && v.every((entry) => typeof entry === "string") ? v : null;
+}
+
+function parseAllergens(v: unknown): AllergenDeclaration[] | null {
+  if (!Array.isArray(v)) return null;
+  const declarations: AllergenDeclaration[] = [];
+  for (const entry of v) {
+    const node = obj(entry);
+    const name = str(node.name);
+    const values = stringList(node.values);
+    if (name === null || values === null) return null;
+    declarations.push({ name, values });
+  }
+  return declarations;
+}
+
 export function parseProduct(v: unknown): Product {
   const node = obj(v);
   const details = obj(node.details);
@@ -109,6 +128,8 @@ export function parseProduct(v: unknown): Product {
     packSize: parsePackSize(details.packSize),
     quantityRules: parseQuantityRules(node),
     promotions: parsePromotions(node.promotions),
+    ingredients: stringList(details.ingredients),
+    allergens: parseAllergens(details.allergens),
     nutrition,
     macros: nutrition?.macros ?? null,
     raw: v,

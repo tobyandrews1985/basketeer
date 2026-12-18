@@ -19,6 +19,7 @@ const PRODUCT_FIELDS = `
     packSize { value units }
     nutrition { name value1 value2 value3 }
     ingredients
+    allergens { name values }
   }
 `.trim();
 

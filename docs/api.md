@@ -29,7 +29,7 @@ The full surface. For the pitch, quick start, and how it works, see the [README]
 
 `Product` and `SearchResult` include `imageUrl: string | null`, populated from Tesco's `defaultImageUrl` when it is present. Search-like APIs (`search`, `browseCategory`, and `favourites`) return this field without requiring a separate product lookup.
 
-`Product`, `SearchResult`, and `BasketLine` also include `available: boolean | null` (Tesco's `isForSale`). Availability is **slot-specific**: anonymous reads report the optimistic national answer, while reads on a session bound to a booked slot report the real per-store answer — the same SKU can come back `available: true` anonymously and `false` once a slot is attached. `basket.add`/`set` reject unavailable lines with `ItemUnavailableError` (see Errors); the batch `basket.update` rolls them back too, but reports them on `BasketUpdateResult.unavailable` instead of throwing, because a batch can partly succeed.
+`Product`, `SearchResult`, and `BasketLine` also include `available: boolean | null` (Tesco's `isForSale`). Availability is **slot-specific**: anonymous reads report the optimistic national answer, while reads on a session bound to a booked slot report the real per-store answer — the same SKU can come back `available: true` anonymously and `false` once a slot is attached. `basket.add`/`set` reject unavailable lines with `ItemUnavailableError` (see Errors); the batch `basket.update` rolls them back too, but reports them on `BasketUpdateResult.unavailable` instead of throwing, because a batch can partly succeed. Cleanup rejections are included in `rejected`; `basket` always reflects the returned post-cleanup state, even if an unavailable line remains.
 
 ```ts
 import { Basketeer, resizeImageUrl } from "basketeer";
@@ -44,6 +44,30 @@ Tesco image URLs usually include `h` and `w` query parameters. `resizeImageUrl(u
 ## Catalogue Models
 
 `Product` and `SearchResult` include `quantityRules`, Tesco's product type, weight, increment, bulk-buy, and catch-weight metadata. Ordinary fixed products commonly return zero weights/increments and an empty `catchWeightOptions` array; catch-weight products can return non-zero `averageWeight`, `minWeight`, `maxWeight`, `increment`, and selectable `{ price, weight, default }` options. Missing or malformed scalar values are exposed as `null`.
+
+## Ingredients and allergen declarations
+
+`getProduct(sku)` and `getProducts(skus)` expose `ingredients: string[] | null`
+and `allergens: { name: string; values: string[] }[] | null`. The CLI returns
+these on `product <sku>` and `products <sku...>` (up to 15 unique SKUs per request).
+MCP product lookup and hydrated nutrition-search output expose these fields too,
+including through `select`. Ordinary search results are not hydrated; use their
+SKUs for the batched detail lookup.
+
+```sh
+basketeer products 254946995 282822189 | jq '.[] | {sku, title, ingredients, allergens}'
+```
+
+Tesco can place precautionary wording such as "May contain milk" in a group named
+`Other Allergen Info`, not just `May Contain`. Preserve and inspect every group's
+values. Ingredient strings retain Tesco's HTML emphasis and grouping; do not treat
+the comma-separated fragments as a normalized allergen taxonomy.
+
+Missing or malformed data is `null`, not an empty safe list. Even a returned `[]`
+only means no declarations were supplied, not that a product is allergen-free.
+This output does not certify suitability or infer gluten/dairy-free status.
+Check the current package label before consumption; formulations and online data
+can differ. Future substitutions must be checked separately.
 
 ## Nutrition
 

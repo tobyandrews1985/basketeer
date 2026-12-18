@@ -36,6 +36,12 @@ export interface ProductQuantityRules {
   catchWeightOptions: CatchWeightOption[];
 }
 
+/** Tesco's own category and wording, including precautionary declarations. */
+export interface AllergenDeclaration {
+  name: string;
+  values: string[];
+}
+
 export interface Product {
   /** tpnc — the SKU used for product lookup and basket ops. */
   sku: string;
@@ -54,6 +60,13 @@ export interface Product {
   packSize: PackSize | null;
   quantityRules: ProductQuantityRules;
   promotions: Promotion[];
+  /** Ingredient fragments as supplied (may contain HTML emphasis); null means unknown. */
+  ingredients: string[] | null;
+  /**
+   * Full Tesco declarations, including "May Contain" / "Other Allergen Info".
+   * Null means absent or malformed. An empty array is not a free-from guarantee.
+   */
+  allergens: AllergenDeclaration[] | null;
   /** Normalized nutrition, or null if Tesco returned none / it was unparseable. */
   nutrition: Nutrition | null;
   /** Convenience mirror of `nutrition?.macros`. */
@@ -118,12 +131,13 @@ export interface Basket {
 export interface BasketUpdateResult {
   /** The basket after the update (and after any rollback of unavailable lines). */
   basket: Basket;
-  /** SKUs Tesco rejected outright (`updates.items[].successful === false`). */
+  /** SKUs Tesco rejected outright, including rejected unavailable-line cleanup. */
   rejected: string[];
   /**
    * SKUs unavailable for the basket's slot/store (`isForSale` false). Tesco
    * accepts these silently then drops them at checkout, so the client has
-   * already rolled these lines back — see {@link Product.available}.
+   * attempted to roll these lines back. Check `rejected` for failed cleanup
+   * and `basket` for the resulting state — see {@link Product.available}.
    */
   unavailable: string[];
 }

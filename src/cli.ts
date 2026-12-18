@@ -207,10 +207,22 @@ program
 
 program
   .command("product")
-  .description("Look up a single product by SKU (tpnc).")
+  .description(
+    "Look up a single product by SKU (tpnc), including ingredients and allergen declarations.",
+  )
   .argument("<sku>", "product SKU / tpnc")
   .action(async (sku: string) => {
     emit(await readClient().getProduct(sku));
+  });
+
+program
+  .command("products")
+  .description(
+    "Look up up to 15 unique SKUs in one request, including ingredients and allergen declarations.",
+  )
+  .argument("<skus...>", "product SKUs / tpnc")
+  .action(async (skus: string[]) => {
+    emit(await readClient().getProducts(skus));
   });
 
 program

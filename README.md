@@ -281,7 +281,8 @@ The `basketeer` bin prints JSON to stdout, coded errors to stderr. Install globa
 basketeer login                      # one-time browser sign-in
 basketeer search "oat milk" --limit 5
 basketeer search "high protein yogurt" --min-protein 10 --max-sugar 7 --sort protein
-basketeer product 254656543
+basketeer product 254656543          # includes ingredients + full allergen declarations
+basketeer products 254946995 282822189 # batch detail lookup (up to 15 unique SKUs)
 basketeer nutrition 292990463        # normalized macros + micros for a product
 basketeer favourites
 basketeer basket add 258114107 1     # increment;  basket set <sku> <qty> for exact
