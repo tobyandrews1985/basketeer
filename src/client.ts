@@ -1,6 +1,7 @@
 import type { AuthBackend, Credentials } from "./auth/types.js";
 import {
   BasketeerError,
+  GraphQLRequestError,
   ItemUnavailableError,
   LineRejectedError,
   MarketMismatchError,
@@ -233,12 +234,22 @@ export class Basketeer {
   // --- reads (anonymous) ----------------------------------------------------
 
   async getProduct(sku: string): Promise<Product> {
-    const data = await this.transport.execute<{ product?: Raw }>({
-      operationName: "GetProduct",
-      query: GET_PRODUCT,
-      variables: { tpnc: String(sku) },
-      mfeName: MFE.product,
-    });
+    let data: { product?: Raw };
+    try {
+      data = await this.transport.execute<{ product?: Raw }>({
+        operationName: "GetProduct",
+        query: GET_PRODUCT,
+        variables: { tpnc: String(sku) },
+        mfeName: MFE.product,
+      });
+    } catch (err) {
+      // Tesco answers an unknown SKU with HTTP 200 and a `product-not-found`
+      // GraphQL error (extensions.http.status 404), not a bare null product.
+      if (err instanceof GraphQLRequestError && isProductNotFound(err.errors)) {
+        throw new NotFoundError(`No product found for SKU ${sku}`);
+      }
+      throw err;
+    }
     if (!data.product) throw new NotFoundError(`No product found for SKU ${sku}`);
     return parseProduct(data.product);
   }
@@ -782,4 +793,19 @@ export class Basketeer {
     if (!slot) throw new BasketeerError(`Slot ${action} returned no slot`);
     return parseBookedSlot(slot);
   }
+}
+
+/** True when every GraphQL error is Tesco's `product-not-found` for the product field. */
+function isProductNotFound(errors: unknown[]): boolean {
+  return (
+    errors.length > 0 &&
+    errors.every((e) => {
+      const err = e as { message?: unknown; extensions?: { http?: { status?: unknown } } } | null;
+      return (
+        err !== null &&
+        typeof err === "object" &&
+        (err.message === "product-not-found" || err.extensions?.http?.status === 404)
+      );
+    })
+  );
 }

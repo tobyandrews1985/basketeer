@@ -83,6 +83,60 @@ describe("HTTP failures preserve existing GraphQL contracts", () => {
     await expect(client.getProduct("gone")).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  // Live shape captured 2026-12-19: HTTP 200, a product-not-found error, null product.
+  const LIVE_NOT_FOUND = {
+    body: [
+      {
+        errors: [
+          {
+            message: "product-not-found",
+            path: ["product"],
+            extensions: { code: "INTERNAL_SERVER_ERROR", http: { status: 404 } },
+          },
+        ],
+        data: { product: null },
+        status: 404,
+      },
+    ],
+  };
+
+  it("maps Tesco's live product-not-found error to NotFoundError", async () => {
+    const { impl } = stubFetch([LIVE_NOT_FOUND]);
+    const client = new Basketeer({ throttleMs: 0, fetchImpl: impl });
+    await expect(client.getProduct("999999999")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("soft-skips a live product-not-found during nutrition hydration", async () => {
+    const { impl } = stubFetch([
+      {
+        body: [
+          {
+            data: {
+              search: {
+                results: ["gone", "present"].map((tpnc) => ({ node: { tpnc, title: tpnc } })),
+              },
+            },
+          },
+        ],
+      },
+      LIVE_NOT_FOUND,
+      { body: [{ data: { product: { tpnc: "present", title: "Present" } } }] },
+    ]);
+    const client = new Basketeer({ throttleMs: 0, fetchImpl: impl });
+    await expect(client.searchByNutrition("example")).resolves.toMatchObject({
+      failed: 1,
+      hydrated: 1,
+    });
+  });
+
+  it("keeps other GraphQL errors on a product lookup as GraphQLRequestError", async () => {
+    const { impl } = stubFetch([
+      { body: [{ errors: [{ message: "schema error" }], data: { product: null } }] },
+    ]);
+    const client = new Basketeer({ throttleMs: 0, fetchImpl: impl });
+    await expect(client.getProduct("x")).rejects.toBeInstanceOf(GraphQLRequestError);
+  });
+
   it("soft-skips the missing product and continues nutrition hydration", async () => {
     const { impl, calls } = stubFetch([
       {
