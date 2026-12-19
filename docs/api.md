@@ -45,6 +45,38 @@ Tesco image URLs usually include `h` and `w` query parameters. `resizeImageUrl(u
 
 `Product` and `SearchResult` include `quantityRules`, Tesco's product type, weight, increment, bulk-buy, and catch-weight metadata. Ordinary fixed products commonly return zero weights/increments and an empty `catchWeightOptions` array; catch-weight products can return non-zero `averageWeight`, `minWeight`, `maxWeight`, `increment`, and selectable `{ price, weight, default }` options. Missing or malformed scalar values are exposed as `null`.
 
+## Ingredients and allergen declarations
+
+`getProduct(sku)` and `getProducts(skus)` expose `ingredients: string[] | null`
+and `allergens: { name: string; values: string[] }[] | null`. The CLI returns
+these on `product <sku>` and `products <sku...>` (up to 15 unique SKUs per request).
+MCP `basketeer_product` returns these fields in its full output;
+`basketeer_search_by_nutrition` also supports selecting them through `select`.
+Ordinary search results are not hydrated; use their SKUs for the batched detail
+lookup. Match batch results by SKU, not position: duplicates and missing products
+are omitted. Use product detail lookups for exhaustive dietary filtering rather
+than nutrition search, which applies its own nutrition filters.
+
+```sh
+basketeer products 254946995 282822189 | jq '.[] | {sku, title, ingredients, allergens}'
+```
+
+Tesco can place precautionary wording such as "May contain milk" in a group named
+`Other Allergen Info`, not just `May Contain`. Preserve and inspect every group's
+values. Ingredient strings retain Tesco's HTML emphasis and grouping; do not treat
+the comma-separated fragments as a normalized allergen taxonomy.
+
+Missing or malformed data is `null`, not an empty safe list. Even a returned `[]`
+only means no declarations were supplied, not that a product is allergen-free.
+This output does not certify suitability or infer gluten/dairy-free status.
+Check the current package label before consumption; formulations and online data
+can differ. Future substitutions must be checked separately.
+
+The two fields are optional and nullable on the public `Product` interface, so
+existing hand-written values and fixtures can omit them. The parser still always
+emits both fields, using `null` for absent or malformed source data. Consumers
+must treat either `undefined` or `null` as unknown, not as an allergen-free claim.
+
 ## Nutrition
 
 ### Types

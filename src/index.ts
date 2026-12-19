@@ -41,6 +41,7 @@ export {
 } from "./market.js";
 // Models
 export type {
+  AllergenDeclaration,
   Basket,
   BasketLine,
   BasketUpdateResult,

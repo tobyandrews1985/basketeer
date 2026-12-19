@@ -36,6 +36,12 @@ export interface ProductQuantityRules {
   catchWeightOptions: CatchWeightOption[];
 }
 
+/** Tesco's own category and wording, including precautionary declarations. */
+export interface AllergenDeclaration {
+  name: string;
+  values: string[];
+}
+
 export interface Product {
   /** tpnc — the SKU used for product lookup and basket ops. */
   sku: string;
@@ -54,6 +60,19 @@ export interface Product {
   packSize: PackSize | null;
   quantityRules: ProductQuantityRules;
   promotions: Promotion[];
+  /**
+   * Ingredient fragments as supplied (may contain HTML emphasis).
+   * Optional for existing hand-written Product values; the parser always emits
+   * this field, using null for unknown data. Omission also means unknown.
+   */
+  ingredients?: string[] | null;
+  /**
+   * Full Tesco declarations, including "May Contain" / "Other Allergen Info".
+   * Null means absent or malformed. An empty array is not a free-from guarantee.
+   * Optional for existing hand-written values; the parser always emits the field.
+   * Omission also means unknown, never an allergen-free claim.
+   */
+  allergens?: AllergenDeclaration[] | null;
   /** Normalized nutrition, or null if Tesco returned none / it was unparseable. */
   nutrition: Nutrition | null;
   /** Convenience mirror of `nutrition?.macros`. */

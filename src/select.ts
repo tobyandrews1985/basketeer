@@ -37,6 +37,8 @@ const PRODUCT_KEYS: Record<Exclude<keyof Product, "raw">, true> = {
   available: true,
   packSize: true,
   promotions: true,
+  ingredients: true,
+  allergens: true,
   nutrition: true,
   macros: true,
   quantityRules: true,
