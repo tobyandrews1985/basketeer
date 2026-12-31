@@ -6,6 +6,7 @@ import {
   LineRejectedError,
   MarketMismatchError,
   NotFoundError,
+  UnidentifiedListItemsError,
 } from "./errors.js";
 import { GraphQLTransport } from "./graphql.js";
 import { checkoutUrl, type Market, type MarketCode, resolveMarket } from "./market.js";
@@ -637,8 +638,9 @@ export class Basketeer {
       this.readShoppingList(listId, listType),
     /**
      * **REPLACES the whole list** with `items`: any item not sent is removed,
-     * and an empty array clears the list. To add without losing what is
-     * already there, use `addItems`.
+     * and an empty array clears the list. That includes free-text items added
+     * in the app (`unidentifiedItems`), which can't be sent back. To add
+     * without losing what is already there, use `addItems`.
      */
     setItems: (
       listId: string,
@@ -649,6 +651,8 @@ export class Basketeer {
      * Read the list, merge `items` in, and write the result back (two
      * requests) — see {@link mergeShoppingListItems}. Not safe under
      * concurrent edits (e.g. someone ticking items in the app at that moment).
+     * Throws `UnidentifiedListItemsError`, writing nothing, if the list has
+     * items with no product id: the write would delete them.
      */
     addItems: async (
       listId: string,
@@ -657,6 +661,8 @@ export class Basketeer {
     ): Promise<ShoppingList> => {
       for (const item of items) reqListItem(item);
       const current = await this.readShoppingList(listId, listType);
+      const lost = current.unidentifiedItems?.length ?? 0;
+      if (lost > 0) throw new UnidentifiedListItemsError(lost);
       return this.setShoppingListItems(
         listId,
         mergeShoppingListItems(current.items, items),

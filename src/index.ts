@@ -19,6 +19,7 @@ export {
   MarketMismatchError,
   NotFoundError,
   RateLimitedError,
+  UnidentifiedListItemsError,
 } from "./errors.js";
 export type { ImageSize } from "./images.js";
 export { resizeImageUrl } from "./images.js";
@@ -74,6 +75,7 @@ export type {
   ShoppingListSummary,
   ShoppingListType,
   Slot,
+  UnidentifiedShoppingListItem,
 } from "./models.js";
 // Nutrition
 export { filterByNutrition, parseNutrition } from "./nutrition.js";

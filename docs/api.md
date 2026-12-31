@@ -180,6 +180,7 @@ This is a client-side heuristic, not a Tesco "orders after" facility. Custom `co
 - **The app's in-store list** is the `INSTORE` list named `"Default list"` (`DEFAULT_SHOPPING_LIST_NAME`). The other kinds are `SHARED` and `CUSTOM` (`SHOPPING_LIST_TYPES`). Every op defaults to `INSTORE`.
 - **Lists belong to the account.** `getShoppingLists` accepts a `locationUuid` (passed through by `lists.get`), but it appears to be ignored: every `locationUuid` tried returned the same lists. If `lists.get()` returns nothing, open the in-store list in the Tesco app once so it creates one.
 - **Items are keyed by TPNB**, not the tpnc `sku` used by the basket. Get it from `Product.tpnb` / `SearchResult.tpnb`. `checked` (ticked off in the app) can be `null` on older lists.
+- **Free-text items are only partly supported.** Items typed in the Tesco app without picking a product (e.g. "Birthday candles") come back with a null id. `lists.read` returns them in `unidentifiedItems` as `{ quantity, checked }`, separate from `items`. Their text isn't returned and they can't be added, because the GraphQL fields for reading and writing it are not known. `lists.addItems` throws `UnidentifiedListItemsError` and writes nothing if the list has any, since the write replaces the whole list and would delete them. `lists.setItems` does delete them.
 
 ```ts
 const lists = await client.lists.get();                         // [{ id, name }]
@@ -200,12 +201,12 @@ await client.lists.rename(list!.id, "Weekly shop");
 | --- | --- | --- |
 | `lists.get(listType?, { locationUuid?, page?, limit?, offset? })` | `ShoppingListSummary[]` | `getShoppingLists`. `locationUuid` is accepted but appears to be ignored. The plain `shoppingLists` field always returns null; it is not used. |
 | `lists.read(listId, listType?)` | `ShoppingList` | Throws `NotFoundError` when Tesco returns no list. |
-| `lists.setItems(listId, items, listType?)` | `ShoppingList` | `updateShoppingListItem`. **Replaces the whole list.** `checked` defaults to `false`. |
-| `lists.addItems(listId, items, listType?)` | `ShoppingList` | Two requests: read, `mergeShoppingListItems`, then `setItems`. If the read fails, nothing is written. Not safe under concurrent edits. |
+| `lists.setItems(listId, items, listType?)` | `ShoppingList` | `updateShoppingListItem`. **Replaces the whole list**, including any `unidentifiedItems`. `checked` defaults to `false`. |
+| `lists.addItems(listId, items, listType?)` | `ShoppingList` | Two requests: read, `mergeShoppingListItems`, then `setItems`. If the read fails, or the list has `unidentifiedItems`, nothing is written. Not safe under concurrent edits. |
 | `lists.create(name, listType?)` | `ShoppingList` | Throws `GraphQLRequestError` ("List name duplicated") for an existing name. |
 | `lists.rename(listId, name, listType?)` | `ShoppingListSummary` | `updateShoppingList`. |
 | `lists.delete(listId, listType?)` | `void` | `deleteShoppingList`. **Permanent; recovery only.** See [Deleting a broken list](#deleting-a-broken-list). |
-| `mergeShoppingListItems(current, additions)` | `ShoppingListItemInput[]` | Pure helper used by `addItems`. Keeps every current item; an addition to an **unticked** item adds its quantity, to a **ticked** (already bought) item resets the quantity and unticks it, and anything else is appended. `checked: null` counts as unticked. |
+| `mergeShoppingListItems(current, additions)` | `ShoppingListItemInput[]` | Pure helper used by `addItems`. Keeps every current item it is given (check `unidentifiedItems` yourself if you write the result back); an addition to an **unticked** item adds its quantity, to a **ticked** (already bought) item resets the quantity and unticks it, and anything else is appended. `checked: null` counts as unticked. |
 
 TPNBs must be strings of digits. Tesco accepts other values, but writing one (`"Milk"`) is suspected of making a list unreadable, so `setItems` and `addItems` throw `RangeError` before writing. That includes a non-numeric item `addItems` finds already on the list.
 
@@ -258,7 +259,7 @@ There is no CLI command for `setItems`, because it replaces the whole list.
 | --- | --- | --- |
 | `basketeer_lists_get` | `{ listType? }` | Read-only. |
 | `basketeer_list_read` | `{ listId, listType? }` | Read-only. |
-| `basketeer_list_add_items` | `{ listId, items: [{ tpnb, quantity, checked? }], listType? }` | Read → merge → write. |
+| `basketeer_list_add_items` | `{ listId, items: [{ tpnb, quantity, checked? }], listType? }` | Read → merge → write. Refuses a list with `unidentifiedItems`. |
 | `basketeer_list_set_items` | `{ listId, items, listType?, confirm? }` | Replaces the whole list. Two-step confirm token; the first call previews the current list. |
 | `basketeer_list_delete` | `{ listId, listType?, confirm? }` | Recovery only, permanent. Two-step confirm token; still works when the list cannot be read. |
 
@@ -302,4 +303,5 @@ Everything thrown is a `BasketeerError` subclass:
 - `MarketMismatchError` — the session was minted on another market than the client's. Configuration error, never retryable.
 - `LineRejectedError` — Tesco rejected the line passed to `basket.add`/`set`/`remove` (never assume a write succeeded). `add`/`set` also throw it when Tesco reports no error but the line is missing from the returned basket. A line present at a lower quantity than requested does not throw, since Tesco may have applied a purchase limit: check the returned `quantity`. The batch `basket.update` reports rejections on `.rejected` instead.
 - `ItemUnavailableError` — the SKU passed to `basket.add`/`set` is unavailable for the basket's slot/store (`isForSale` false). Tesco accepts it silently then drops it at checkout, so the client rolls the line back and throws this; affected SKUs are on `.skus`. The batch `basket.update` reports these on `.unavailable` instead.
+- `UnidentifiedListItemsError` — `lists.addItems` found items with no product id (free text) that the write would delete. Nothing was changed; `.count` says how many.
 - `GraphQLRequestError` — a non-auth GraphQL error (full detail on `.errors`; the message is scrubbed).
