@@ -371,7 +371,7 @@ lists
 
 lists
   .command("read")
-  .description("Show one list and its items (keyed by TPNB).")
+  .description("Show products and free-text items on one list.")
   .argument("<listId>", "list id from `lists get`")
   .addOption(listTypeOption())
   .action(async (listId: string, opts: { type: ShoppingListType }) => {
@@ -389,6 +389,25 @@ lists
   .action(async (listId: string, tpnb: string, qty: number, opts: { type: ShoppingListType }) => {
     const client = await authedClient();
     emit(await client.lists.addItems(listId, [{ tpnb, quantity: qty }], opts.type));
+  });
+
+lists
+  .command("add-text")
+  .description(
+    "Append free-text items without product matching. Quote each label or paste a quoted multiline list.",
+  )
+  .argument("<listId>", "list id from `lists get`")
+  .argument("<text...>", "one label per argument or line")
+  .addOption(listTypeOption())
+  .action(async (listId: string, labels: string[], opts: { type: ShoppingListType }) => {
+    const items = labels
+      .flatMap((label) => label.split(/\r?\n/))
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((text) => ({ text, quantity: 1 }));
+    if (!items.length) throw new RangeError("Supply at least one non-empty label");
+    const client = await authedClient();
+    emit(await client.lists.addItems(listId, items, opts.type));
   });
 
 lists

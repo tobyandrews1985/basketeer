@@ -23,7 +23,7 @@ import type {
   SearchResult,
   Session,
   ShoppingList,
-  ShoppingListItemInput,
+  ShoppingListLineInput,
   ShoppingListSummary,
   ShoppingListType,
   Slot,
@@ -48,6 +48,7 @@ import {
   parseProductNode,
   parseShoppingList,
   parseShoppingLists,
+  parseShoppingListWithLines,
   parseSlot,
   type Raw,
 } from "./parsers.js";
@@ -151,13 +152,17 @@ function reqNonEmpty(v: string, name: string): void {
     throw new RangeError(`${name} must be a non-empty string`);
 }
 
-/** A list line: numeric TPNB, finite quantity > 0 (fractional allowed for loose items). */
-function reqListItem(item: ShoppingListItemInput): void {
-  // Tesco accepts a non-numeric tpnb, but one is suspected of leaving a list unreadable (#38).
-  if (typeof item.tpnb !== "string" || !/^\d+$/.test(item.tpnb))
+/** A list line: numeric TPNB or text, finite quantity > 0 (fractional allowed for loose items). */
+function reqListItem(item: ShoppingListLineInput): void {
+  if ("text" in item) {
+    if ("tpnb" in item) throw new RangeError("Supply either text or tpnb, never both");
+    reqNonEmpty(item.text, "text");
+  } else if (typeof item.tpnb !== "string" || !/^\d+$/.test(item.tpnb))
     throw new RangeError(
       `tpnb must be a string of digits (Product.tpnb), got ${JSON.stringify(item.tpnb)}`,
     );
+  if (item.checked !== undefined && typeof item.checked !== "boolean")
+    throw new RangeError("checked must be a boolean");
   if (!Number.isFinite(item.quantity) || item.quantity <= 0)
     throw new RangeError("quantity must be a finite number > 0");
 }
@@ -624,7 +629,7 @@ export class Basketeer {
   /**
    * The account's Tesco shopping lists. The app's in-store list is the
    * `INSTORE` list named "Default list". `locationUuid` is accepted but appears to be ignored.
-   * Items are keyed by product **TPNB**, not the tpnc `sku`. Every op defaults
+   * Items take a product **TPNB** or free text. Every op defaults
    * to `listType: "INSTORE"`.
    */
   readonly lists = {
@@ -635,16 +640,15 @@ export class Basketeer {
     ): Promise<ShoppingListSummary[]> => this.getShoppingLists(listType, opts),
     /** Read one list and its items. Throws `NotFoundError` if Tesco returns no list. */
     read: (listId: string, listType: ShoppingListType = "INSTORE"): Promise<ShoppingList> =>
-      this.readShoppingList(listId, listType),
+      this.readShoppingList(listId, listType).then(({ list }) => list),
     /**
      * **REPLACES the whole list** with `items`: any item not sent is removed,
-     * and an empty array clears the list. That includes free-text items added
-     * in the app (`unidentifiedItems`), which can't be sent back. To add
+     * and an empty array clears the list. Include any text lines to keep. To add
      * without losing what is already there, use `addItems`.
      */
     setItems: (
       listId: string,
-      items: readonly ShoppingListItemInput[],
+      items: readonly ShoppingListLineInput[],
       listType: ShoppingListType = "INSTORE",
     ): Promise<ShoppingList> => this.setShoppingListItems(listId, items, listType),
     /**
@@ -652,22 +656,18 @@ export class Basketeer {
      * requests) — see {@link mergeShoppingListItems}. Not safe under
      * concurrent edits (e.g. someone ticking items in the app at that moment).
      * Throws `UnidentifiedListItemsError`, writing nothing, if the list has
-     * items with no product id: the write would delete them.
+     * items with neither a product id nor readable text.
      */
     addItems: async (
       listId: string,
-      items: readonly ShoppingListItemInput[],
+      items: readonly ShoppingListLineInput[],
       listType: ShoppingListType = "INSTORE",
     ): Promise<ShoppingList> => {
       for (const item of items) reqListItem(item);
-      const current = await this.readShoppingList(listId, listType);
-      const lost = current.unidentifiedItems?.length ?? 0;
+      const { list, lines } = await this.readShoppingList(listId, listType);
+      const lost = list.unidentifiedItems.length;
       if (lost > 0) throw new UnidentifiedListItemsError(lost);
-      return this.setShoppingListItems(
-        listId,
-        mergeShoppingListItems(current.items, items),
-        listType,
-      );
+      return this.setShoppingListItems(listId, mergeShoppingListItems(lines, items), listType);
     },
     /** Create an empty list. Tesco rejects a duplicate name ("List name duplicated"). */
     create: (name: string, listType: ShoppingListType = "INSTORE"): Promise<ShoppingList> =>
@@ -709,10 +709,7 @@ export class Basketeer {
     return parseShoppingLists(data.getShoppingLists);
   }
 
-  private async readShoppingList(
-    listId: string,
-    listType: ShoppingListType,
-  ): Promise<ShoppingList> {
+  private async readShoppingList(listId: string, listType: ShoppingListType) {
     reqListType(listType);
     reqNonEmpty(listId, "listId");
     const data = await this.listOp<{ shoppingList?: Raw | null }>(
@@ -722,29 +719,40 @@ export class Basketeer {
     // Never return an empty list for a missing one: addItems would write that
     // "empty" list back over the real one.
     if (!data.shoppingList) throw new NotFoundError(`No ${listType} shopping list ${listId}`);
-    return parseShoppingList(data.shoppingList);
+    if (!Array.isArray(data.shoppingList.items))
+      throw new BasketeerError("GetShoppingList returned no items array");
+    return parseShoppingListWithLines(data.shoppingList);
   }
 
   private async setShoppingListItems(
     listId: string,
-    items: readonly ShoppingListItemInput[],
+    items: readonly ShoppingListLineInput[],
     listType: ShoppingListType,
   ): Promise<ShoppingList> {
     reqListType(listType);
     reqNonEmpty(listId, "listId");
     for (const item of items) reqListItem(item);
-    const lines = items.map((i) => ({
-      tpnb: String(i.tpnb),
-      quantity: i.quantity,
-      checked: i.checked ?? false,
-    }));
     const data = await this.listOp<{ updateShoppingListItem?: Raw | null }>(
       "UpdateShoppingListItem",
-      updateShoppingListItemQuery(listType, listId, lines),
+      updateShoppingListItemQuery(listType, listId, items),
     );
     if (!data.updateShoppingListItem)
       throw new BasketeerError("UpdateShoppingListItem returned no list");
-    return parseShoppingList(data.updateShoppingListItem);
+    const { list } = parseShoppingListWithLines(data.updateShoppingListItem);
+    // A successful transport response alone cannot confirm that Tesco kept the
+    // labels. Compare counts so reordering is harmless and duplicates matter.
+    const remaining = new Map<string, number>();
+    for (const { text } of list.textItems) remaining.set(text, (remaining.get(text) ?? 0) + 1);
+    for (const item of items) {
+      if (!("text" in item)) continue;
+      const count = remaining.get(item.text) ?? 0;
+      if (!count)
+        throw new BasketeerError(
+          "Tesco did not return all submitted text labels. The list may have changed. Check the app before retrying.",
+        );
+      remaining.set(item.text, count - 1);
+    }
+    return list;
   }
 
   private async createShoppingList(

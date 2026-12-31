@@ -43,8 +43,8 @@ export class MarketMismatchError extends BasketeerError {}
 export class NotFoundError extends BasketeerError {}
 
 /**
- * `lists.addItems` refused to write: the list has lines with no product id
- * (free-text items added in the Tesco app). Writing replaces the whole list and
+ * `lists.addItems` refused to write: the list has lines with neither a product id
+ * nor readable text. Writing replaces the whole list and
  * those lines can't be sent back, so they would be lost. Nothing was changed.
  */
 export class UnidentifiedListItemsError extends BasketeerError {
@@ -52,8 +52,8 @@ export class UnidentifiedListItemsError extends BasketeerError {
   readonly count: number;
   constructor(count: number) {
     super(
-      `Nothing was added: the list has ${count} item(s) with no product id (e.g. free text typed ` +
-        "in the Tesco app), which basketeer can't write back and would delete. Add the product in " +
+      `Nothing was added: the list has ${count} item(s) with no product id or readable text. ` +
+        "Writing would delete them. Add the item in " +
         "the app, or remove those items there first.",
     );
     this.count = count;

@@ -22,7 +22,7 @@ The full surface. For the pitch, quick start, and how it works, see the [README]
 | Discard amend | `orders.discardAmend(no)` | authed | Abandon an open amendment without its handle (e.g. after a restart). |
 | Cancel | `orders.cancel(no)` | authed | Before the cutoff. |
 | Reorder | `orders.lastFulfilled()` → `Order \| null` | authed | Last delivered shop. |
-| Shopping lists | `lists.get / read / addItems / setItems / create / rename / delete` | authed | The app's lists (in-store "Default list"), keyed by TPNB. `setItems` **replaces the whole list**; `delete` is for recovery only. See [Shopping lists](#shopping-lists). |
+| Shopping lists | `lists.get / read / addItems / setItems / create / rename / delete` | authed | The app's lists (in-store "Default list"), with products and free-text labels. `setItems` **replaces the whole list**; `delete` is for recovery only. See [Shopping lists](#shopping-lists). |
 | Checkout | `checkout()` → `{ basket, url }` | authed | **Stops at the payment URL. Never pays.** |
 
 ## Product images
@@ -175,20 +175,26 @@ This is a client-side heuristic, not a Tesco "orders after" facility. Custom `co
 
 ## Shopping lists
 
-`client.lists` reads and writes the account's Tesco shopping lists — the lists in the Tesco app, separate from the online basket. The operations were found by probing the gateway (introspection is off) and verified against a live account; treat them as reverse-engineered like everything else here.
+`client.lists` reads and writes the account's Tesco shopping lists — the lists in the Tesco app, separate from the online basket. These operations use Tesco’s reverse-engineered GraphQL API.
 
 - **The app's in-store list** is the `INSTORE` list named `"Default list"` (`DEFAULT_SHOPPING_LIST_NAME`). The other kinds are `SHARED` and `CUSTOM` (`SHOPPING_LIST_TYPES`). Every op defaults to `INSTORE`.
 - **Lists belong to the account.** `getShoppingLists` accepts a `locationUuid` (passed through by `lists.get`), but it appears to be ignored: every `locationUuid` tried returned the same lists. If `lists.get()` returns nothing, open the in-store list in the Tesco app once so it creates one.
-- **Items are keyed by TPNB**, not the tpnc `sku` used by the basket. Get it from `Product.tpnb` / `SearchResult.tpnb`. `checked` (ticked off in the app) can be `null` on older lists.
-- **Free-text items are only partly supported.** Items typed in the Tesco app without picking a product (e.g. "Birthday candles") come back with a null id. `lists.read` returns them in `unidentifiedItems` as `{ quantity, checked }`, separate from `items`. Their text isn't returned and they can't be added, because the GraphQL fields for reading and writing it are not known. `lists.addItems` throws `UnidentifiedListItemsError` and writes nothing if the list has any, since the write replaces the whole list and would delete them. `lists.setItems` does delete them.
+- **Products are keyed by TPNB**, not the tpnc `sku` used by the basket. Get it from `Product.tpnb` / `SearchResult.tpnb`. `checked` (ticked off in the app) can be `null` on older lists.
+- **Free-text items** appear in `textItems` as `{ text, quantity, checked }`. Product lines stay in `items`. Use exactly one of `text` or `tpnb` in each input. Text must contain a non-whitespace character.
+- **Unidentified items** have no usable product ID or text, or conflicting identifiers. `lists.addItems` throws `UnidentifiedListItemsError` before writing if any are present. `lists.setItems` removes them.
+
+The read selection uses `item { ... on ItemTypeString { value } }`. A text input sends `textValue` in `ShoppingListItems` and omits `tpnb`. Tesco’s schema validated both shapes. Tests use mocked responses, and display in the app and scanner still needs live verification. If the write response omits a submitted label, the SDK throws `BasketeerError`. Check the app before retrying because the list may already have changed.
 
 ```ts
 const lists = await client.lists.get();                         // [{ id, name }]
 const list = lists.find((l) => l.name === DEFAULT_SHOPPING_LIST_NAME);
-const { items } = await client.lists.read(list!.id);             // [{ tpnb, quantity, checked }]
+const { items, textItems } = await client.lists.read(list!.id);
 
-// Safe: read → merge → write. Keeps everything already on the list.
-await client.lists.addItems(list!.id, [{ tpnb: "100000001", quantity: 2 }]);
+// Add multiple labels and products in one read and one write.
+await client.lists.addItems(list!.id, [
+  { text: "Birthday candles", quantity: 1 },
+  { tpnb: "100000001", quantity: 2 },
+]);
 
 // DANGER: replaces the WHOLE list. Anything not sent is removed; [] clears it.
 await client.lists.setItems(list!.id, [{ tpnb: "100000001", quantity: 1, checked: false }]);
@@ -206,11 +212,11 @@ await client.lists.rename(list!.id, "Weekly shop");
 | `lists.create(name, listType?)` | `ShoppingList` | Throws `GraphQLRequestError` ("List name duplicated") for an existing name. |
 | `lists.rename(listId, name, listType?)` | `ShoppingListSummary` | `updateShoppingList`. |
 | `lists.delete(listId, listType?)` | `void` | `deleteShoppingList`. **Permanent; recovery only.** See [Deleting a broken list](#deleting-a-broken-list). |
-| `mergeShoppingListItems(current, additions)` | `ShoppingListItemInput[]` | Pure helper used by `addItems`. Keeps every current item it is given (check `unidentifiedItems` yourself if you write the result back); an addition to an **unticked** item adds its quantity, to a **ticked** (already bought) item resets the quantity and unticks it, and anything else is appended. `checked: null` counts as unticked. |
+| `mergeShoppingListItems(current, additions)` | `ShoppingListLineInput[]` | Preserves existing line order. An unticked product increments and a ticked product resets. Text lines always append, including duplicates. Pass both product and text lines if using the helper directly. |
 
 TPNBs must be strings of digits. Tesco accepts other values, but writing one (`"Milk"`) is suspected of making a list unreadable, so `setItems` and `addItems` throw `RangeError` before writing. That includes a non-numeric item `addItems` finds already on the list.
 
-Quantities are finite numbers `> 0` (Tesco's field is a `Float`). Tesco's input type names are not discoverable, so arguments are sent as escaped GraphQL literals, not `$variables`.
+Quantities are finite numbers `> 0` (Tesco's field is a `Float`). The client sends arguments as escaped GraphQL literals.
 
 ### Deleting a broken list
 
@@ -246,10 +252,13 @@ In short, per-store (in-store) stock is not available through `xapi`.
 basketeer lists get                        # --type INSTORE|SHARED|CUSTOM (default INSTORE)
 basketeer lists read <listId>
 basketeer lists add <listId> <tpnb> [qty]  # read → merge → write
+basketeer lists add-text <listId> "Milk" "Birthday candles"
 basketeer lists create <name>
 basketeer lists rename <listId> <name>
 basketeer lists delete <listId> --yes      # RECOVERY ONLY, permanent; without --yes it only warns
 ```
+
+`add-text` accepts one or more quoted arguments or a single quoted multiline list. It trims each line, skips blank lines, and appends each label with quantity 1 in a single update. Running it twice appends the same labels twice.
 
 There is no CLI command for `setItems`, because it replaces the whole list.
 
@@ -259,7 +268,7 @@ There is no CLI command for `setItems`, because it replaces the whole list.
 | --- | --- | --- |
 | `basketeer_lists_get` | `{ listType? }` | Read-only. |
 | `basketeer_list_read` | `{ listId, listType? }` | Read-only. |
-| `basketeer_list_add_items` | `{ listId, items: [{ tpnb, quantity, checked? }], listType? }` | Read → merge → write. Refuses a list with `unidentifiedItems`. |
+| `basketeer_list_add_items` | `{ listId, items: [{ tpnb or text, quantity, checked? }], listType? }` | Read → merge → write. Refuses a list with `unidentifiedItems`. |
 | `basketeer_list_set_items` | `{ listId, items, listType?, confirm? }` | Replaces the whole list. Two-step confirm token; the first call previews the current list. |
 | `basketeer_list_delete` | `{ listId, listType?, confirm? }` | Recovery only, permanent. Two-step confirm token; still works when the list cannot be read. |
 
@@ -303,5 +312,5 @@ Everything thrown is a `BasketeerError` subclass:
 - `MarketMismatchError` — the session was minted on another market than the client's. Configuration error, never retryable.
 - `LineRejectedError` — Tesco rejected the line passed to `basket.add`/`set`/`remove` (never assume a write succeeded). `add`/`set` also throw it when Tesco reports no error but the line is missing from the returned basket. A line present at a lower quantity than requested does not throw, since Tesco may have applied a purchase limit: check the returned `quantity`. The batch `basket.update` reports rejections on `.rejected` instead.
 - `ItemUnavailableError` — the SKU passed to `basket.add`/`set` is unavailable for the basket's slot/store (`isForSale` false). Tesco accepts it silently then drops it at checkout, so the client rolls the line back and throws this; affected SKUs are on `.skus`. The batch `basket.update` reports these on `.unavailable` instead.
-- `UnidentifiedListItemsError` — `lists.addItems` found items with no product id (free text) that the write would delete. Nothing was changed; `.count` says how many.
+- `UnidentifiedListItemsError` — `lists.addItems` found lines it could not safely identify. Nothing was changed; `.count` says how many.
 - `GraphQLRequestError` — a non-auth GraphQL error (full detail on `.errors`; the message is scrubbed).

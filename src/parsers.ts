@@ -23,7 +23,9 @@ import type {
   ShoppingList,
   ShoppingListItem,
   ShoppingListItemInput,
+  ShoppingListLineInput,
   ShoppingListSummary,
+  ShoppingListTextItem,
   Slot,
   UnidentifiedShoppingListItem,
 } from "./models.js";
@@ -259,46 +261,87 @@ export function parseShoppingLists(v: unknown): ShoppingListSummary[] {
 }
 
 export function parseShoppingList(v: unknown): ShoppingList {
+  return parseShoppingListWithLines(v).list;
+}
+
+type ListLine = ShoppingListItem | ShoppingListTextItem;
+
+/** Keep the original interleaving for whole-list updates, without duplicating it in CLI/MCP output. */
+export function parseShoppingListWithLines(v: unknown) {
   const node = obj(v);
   const items: ShoppingListItem[] = [];
+  const textItems: ShoppingListTextItem[] = [];
   const unidentifiedItems: UnidentifiedShoppingListItem[] = [];
-  // Every line lands in one of the two arrays, even a null one: a line dropped
-  // here would be deleted by addItems' write-back.
+  const lines: ListLine[] = [];
   for (const entry of arr(node.items)) {
     const it = obj(entry);
     const line = { quantity: num(it.quantity) ?? 0, checked: bool(it.checked) };
-    // Preserve nonblank IDs verbatim so the write path can reject malformed TPNBs.
     const tpnb = id(it.id);
-    if (tpnb?.trim()) items.push({ tpnb, ...line });
-    else unidentifiedItems.push(line);
+    const item = obj(it.item);
+    const text = item.__typename === "ItemTypeString" ? str(item.value) : null;
+    if (tpnb?.trim() && item.__typename !== "ItemTypeString") {
+      const product = { tpnb, ...line };
+      items.push(product);
+      lines.push(product);
+    } else if (!tpnb?.trim() && text?.trim()) {
+      const label = { text, ...line };
+      textItems.push(label);
+      lines.push(label);
+    } else {
+      // Never silently drop a line during read-merge-write.
+      unidentifiedItems.push(line);
+    }
   }
-  return { id: id(node.id) ?? "", name: str(node.name), items, unidentifiedItems, raw: v ?? null };
+  const list = {
+    id: id(node.id) ?? "",
+    name: str(node.name),
+    items,
+    textItems,
+    unidentifiedItems,
+    raw: v ?? null,
+  };
+  return { list, lines };
 }
 
-/**
- * Merge `additions` into a list's current items, for a read-merge-write
- * (`lists.addItems`). Every current item is kept, but `ShoppingList.unidentifiedItems`
- * can't be merged: check it is empty before writing the result back. An addition for an unticked
- * item increments its quantity; for a ticked item (already bought) it replaces
- * the quantity and unticks it; otherwise it is appended. `checked: null` (older
- * lists) is treated as unticked. Duplicate TPNBs in `additions` accumulate.
- */
+/** Product-only callers keep the original return type. */
 export function mergeShoppingListItems(
   current: readonly ShoppingListItem[],
   additions: readonly ShoppingListItemInput[],
-): Required<ShoppingListItemInput>[] {
-  const merged = new Map<string, Required<ShoppingListItemInput>>();
+): Required<ShoppingListItemInput>[];
+export function mergeShoppingListItems(
+  current: readonly ListLine[],
+  additions: readonly ShoppingListLineInput[],
+): Required<ShoppingListLineInput>[];
+/**
+ * Merge products by TPNB, resetting ticked quantities. Text has no stable ID,
+ * so append each label independently, even if the same text occurs twice.
+ */
+export function mergeShoppingListItems(
+  current: readonly ListLine[],
+  additions: readonly ShoppingListLineInput[],
+): Required<ShoppingListLineInput>[] {
+  const merged: Required<ShoppingListLineInput>[] = [];
+  const positions = new Map<string, number>();
   for (const it of current) {
-    // A line Tesco sent with no quantity counts as 1, so writing it back can't be rejected.
-    const quantity = it.quantity > 0 ? it.quantity : 1;
-    merged.set(it.tpnb, { tpnb: it.tpnb, quantity, checked: it.checked === true });
+    if ("tpnb" in it) positions.set(it.tpnb, merged.length);
+    merged.push({
+      ...it,
+      quantity: it.quantity > 0 ? it.quantity : 1,
+      checked: it.checked === true,
+    });
   }
   for (const add of additions) {
-    const cur = merged.get(add.tpnb);
+    if ("text" in add) {
+      merged.push({ text: add.text, quantity: add.quantity, checked: add.checked ?? false });
+      continue;
+    }
+    const index = positions.get(add.tpnb) ?? merged.length;
+    const cur = merged[index];
     const quantity = cur && !cur.checked ? cur.quantity + add.quantity : add.quantity;
-    merged.set(add.tpnb, { tpnb: add.tpnb, quantity, checked: add.checked ?? false });
+    merged[index] = { tpnb: add.tpnb, quantity, checked: add.checked ?? false };
+    positions.set(add.tpnb, index);
   }
-  return [...merged.values()];
+  return merged;
 }
 
 /**

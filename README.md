@@ -249,15 +249,22 @@ while (page.nextOffset !== null) page = await client.orders.history({ offset: pa
 
 ## Shopping lists
 
-The Tesco app's in-store list is the `INSTORE` list named "Default list". Items are keyed by **TPNB** (`Product.tpnb`), not the tpnc `sku`.
+The Tesco app's in-store list is the `INSTORE` list named "Default list". Use a product's **TPNB** (`Product.tpnb`) for a specific product or `text` for a label without a product match.
 
 ```ts
 const list = (await client.lists.get()).find((l) => l.name === "Default list");
-await client.lists.addItems(list!.id, [{ tpnb: "100000001", quantity: 2 }]); // read → merge → write
-const { items } = await client.lists.read(list!.id);                         // [{ tpnb, quantity, checked }]
+if (list) {
+  await client.lists.addItems(list.id, [
+    { tpnb: "100000001", quantity: 2 },
+    { text: "Birthday candles", quantity: 1 },
+  ]);
+  const { items, textItems } = await client.lists.read(list.id);
+}
 ```
 
-`lists.setItems` **replaces the whole list**, including free-text items typed in the app. `lists.read` shows their quantities and tick marks in `unidentifiedItems`. Basketeer can't read or add the text yet. `lists.addItems` stops before writing if it finds any of these items, so they stay on the list.
+To copy a shopping list, run `basketeer lists add-text <listId> "Milk" "Birthday candles"` or paste a quoted multiline list. Each nonblank line becomes a separate entry. Free-text support has been checked against Tesco's schema and mocked responses. A live app and scanner check is still outstanding.
+
+`lists.setItems` **replaces the whole list**, including text items. Prefer `lists.addItems`, which stops before writing if it encounters a line it can't identify.
 
 `lists.delete(listId)` is a **recovery tool** for a list Tesco can no longer read (HTTP 500 on every read). It is permanent, and deleting a list has itself left the app's "Default list" unreadable for about 1.5 hours, so [read this first](https://github.com/tobyandrews1985/basketeer/blob/main/docs/api.md#deleting-a-broken-list). Details, plus a product stock field that reports the online delivery store rather than in-store stock: [docs/api.md#shopping-lists](https://github.com/tobyandrews1985/basketeer/blob/main/docs/api.md#shopping-lists).
 

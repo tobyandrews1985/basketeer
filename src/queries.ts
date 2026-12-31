@@ -3,6 +3,8 @@
  * Internal — not part of the public API. Config/constants live in operations.ts.
  */
 
+import type { ShoppingListLineInput } from "./models.js";
+
 const PRODUCT_FIELDS = `
   tpnb tpnc title brandName defaultImageUrl isForSale
   productType averageWeight minWeight maxWeight increment bulkBuyLimit
@@ -289,8 +291,7 @@ mutation Fulfilment($slotId: ID, $action: SlotActions) {
 
 // ---- shopping lists ----------------------------------------------------------
 //
-// Found by probing the gateway (introspection is off), so the input/enum type
-// names needed to declare `$variables` are unknown. Arguments are inlined as
+// Found by probing the gateway (introspection is off), with arguments inlined as
 // GraphQL literals instead: strings go through gqlString(), the list type is
 // checked against a whitelist by the client, and numbers are validated ints/
 // finite floats. Plain `shoppingLists` always returns null — use getShoppingLists.
@@ -300,7 +301,8 @@ export function gqlString(value: string): string {
   return JSON.stringify(value);
 }
 
-const LIST_ITEM_FIELDS = "items { id quantity checked }";
+const LIST_ITEM_FIELDS =
+  "items { id quantity checked item { __typename ... on ItemTypeString { value } } }";
 
 export function getShoppingListsQuery(
   listType: string,
@@ -326,10 +328,13 @@ export function getShoppingListQuery(listType: string, listId: string): string {
 export function updateShoppingListItemQuery(
   listType: string,
   listId: string,
-  items: readonly { tpnb: string; quantity: number; checked: boolean }[],
+  items: readonly ShoppingListLineInput[],
 ): string {
   const listItems = items
-    .map((i) => `{ tpnb: ${gqlString(i.tpnb)}, quantity: ${i.quantity}, checked: ${i.checked} }`)
+    .map((i) => {
+      const key = "text" in i ? `textValue: ${gqlString(i.text)}` : `tpnb: ${gqlString(i.tpnb)}`;
+      return `{ ${key}, quantity: ${i.quantity}, checked: ${i.checked ?? false} }`;
+    })
     .join(", ");
   return `mutation UpdateShoppingListItem {
   updateShoppingListItem(listType: ${listType}, listId: ${gqlString(listId)}, listItems: [${listItems}]) { id ${LIST_ITEM_FIELDS} }
