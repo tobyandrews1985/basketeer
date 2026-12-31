@@ -191,7 +191,7 @@ describe("lists.read", () => {
     const { t, calls } = client([{ body }]);
     const list = await t.lists.read(LIST_ID);
     expect(calls[0]!.body[0].query).toContain(
-      `shoppingList(listType: INSTORE, listId: "${LIST_ID}") { id name items { id quantity checked } }`,
+      `shoppingList(listType: INSTORE, listId: "${LIST_ID}") { id name items { id quantity checked item { __typename ... on ItemTypeString { value } } } }`,
     );
     expect(list).toMatchObject({
       id: LIST_ID,
@@ -331,7 +331,7 @@ describe("lists.addItems", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("never writes when the list has free-text items (would delete them)", async () => {
+  it("never writes when a null-ID line has no readable text", async () => {
     const { t, calls } = client([
       {
         body: listBody("shoppingList", [
@@ -436,6 +436,132 @@ describe("lists.delete", () => {
   });
 });
 
+describe("free-text list items (#37)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const label = (value: string, checked = false) => ({
+    id: null,
+    item: { __typename: "ItemTypeString", value },
+    quantity: 1,
+    checked,
+  });
+
+  it("reads the reporter's two labels and tick marks separately from products", async () => {
+    const { t } = client([
+      { body: listBody("shoppingList", [label("Test1"), label("Test2", true)]) },
+    ]);
+    expect(await t.lists.read(LIST_ID)).toMatchObject({
+      items: [],
+      unidentifiedItems: [],
+      textItems: [
+        { text: "Test1", quantity: 1, checked: false },
+        { text: "Test2", quantity: 1, checked: true },
+      ],
+    });
+  });
+
+  it("preserves mixed order, duplicate labels, tick marks and numeric text during an add", async () => {
+    const existing = [
+      label("100000001", true),
+      { id: "100000001", item: { __typename: "ProductType" }, quantity: 2, checked: false },
+      label("100000001"),
+    ];
+    const { t, calls } = client([
+      { body: listBody("shoppingList", existing) },
+      { body: listBody("updateShoppingListItem", [...existing, label("Milk")]) },
+    ]);
+    const result = await t.lists.addItems(LIST_ID, [
+      { tpnb: "100000001", quantity: 1 },
+      { text: "Milk", quantity: 1 },
+    ]);
+    expect(calls[1]!.body[0].query).toContain(
+      'listItems: [{ textValue: "100000001", quantity: 1, checked: true }, ' +
+        '{ tpnb: "100000001", quantity: 3, checked: false }, ' +
+        '{ textValue: "100000001", quantity: 1, checked: false }, ' +
+        '{ textValue: "Milk", quantity: 1, checked: false }]',
+    );
+    expect(calls[1]!.body[0].query).toContain("... on ItemTypeString { value }");
+    expect(result.textItems?.map((i) => i.text)).toEqual(["100000001", "100000001", "Milk"]);
+  });
+
+  it("escapes a text label and never sends it as a product identifier", async () => {
+    const text = '2" candles \\ "party"\n🎂';
+    const { t, calls } = client([
+      { body: listBody("updateShoppingListItem", [label(text, true)]) },
+    ]);
+    await t.lists.setItems(LIST_ID, [{ text, quantity: 2, checked: true }]);
+    expect(calls[0]!.body[0].query).toContain(
+      `{ textValue: ${JSON.stringify(text)}, quantity: 2, checked: true }`,
+    );
+    expect(calls[0]!.body[0].query).not.toContain("tpnb:");
+  });
+
+  it("warns without retrying if the response omits a duplicate label", async () => {
+    const { t, calls } = client([
+      { body: listBody("shoppingList", [label("Bread")]) },
+      { body: listBody("updateShoppingListItem", [label("Bread")]) },
+    ]);
+    await expect(t.lists.addItems(LIST_ID, [{ text: "Bread", quantity: 1 }])).rejects.toThrow(
+      /Check the app before retrying/,
+    );
+    expect(calls).toHaveLength(2);
+  });
+
+  it("rejects empty, invalid or ambiguous text input before a request", async () => {
+    const { t, calls } = client([]);
+    for (const item of [
+      { text: " " },
+      { text: "Milk", tpnb: "123" },
+      { text: null },
+      { text: "Milk", checked: "yes" },
+    ]) {
+      await expect(t.lists.addItems(LIST_ID, [{ ...item, quantity: 1 } as never])).rejects.toThrow(
+        RangeError,
+      );
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("stops before writing on unknown, blank or ambiguous lines and missing item arrays", async () => {
+    for (const items of [
+      [label("  ")],
+      [{ ...label("Milk"), id: "123" }],
+      [{ id: null, item: { __typename: "Other", value: "Milk" } }],
+      null,
+      undefined,
+    ]) {
+      const { t, calls } = client([{ body: [{ data: { shoppingList: { id: LIST_ID, items } } }] }]);
+      await expect(t.lists.addItems(LIST_ID, [{ text: "Bread", quantity: 1 }])).rejects.toThrow(
+        BasketeerError,
+      );
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  it("imports multiple CLI labels and pasted Windows lines in one update", async () => {
+    const { t, calls } = client([
+      { body: listBody("shoppingList", []) },
+      {
+        body: listBody("updateShoppingListItem", [
+          label("Party hats"),
+          label("Bread"),
+          label("Milk"),
+        ]),
+      },
+    ]);
+    vi.spyOn(Basketeer, "resume").mockResolvedValue(t);
+    const out = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    await program.parseAsync(["lists", "add-text", LIST_ID, "Party hats", " Milk\r\n\r\nBread "], {
+      from: "user",
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body[0].query).toContain(
+      'listItems: [{ textValue: "Party hats", quantity: 1, checked: false }, ' +
+        '{ textValue: "Milk", quantity: 1, checked: false }, { textValue: "Bread", quantity: 1, checked: false }]',
+    );
+    expect(JSON.parse(String(out.mock.calls[0]![0])).textItems[0].text).toBe("Party hats");
+  });
+});
+
 describe("CLI lists delete", () => {
   afterEach(() => vi.restoreAllMocks());
   const run = (...args: string[]) =>
@@ -481,10 +607,27 @@ describe("MCP list tools", () => {
         name: "basketeer_list_set_items",
         arguments: args,
       })) as unknown as { content: [{ text: string }] };
+      if ("isError" in res && res.isError) return { isError: true };
       return JSON.parse(res.content[0].text);
     };
     return { call, writes };
   }
+
+  it("allows text labels in a confirmed MCP replacement and rejects ambiguous inputs", async () => {
+    const { call, writes } = await connect();
+    const items = [{ text: "Birthday candles", quantity: 1 }];
+    const first = await call({ listId: LIST_ID, items });
+    expect(first.replacement).toEqual(items);
+    expect(writes).toEqual([]);
+    await call({ listId: LIST_ID, items, confirm: first.confirmToken });
+    expect(writes).toEqual([items]);
+    const invalid = await call({
+      listId: LIST_ID,
+      items: [{ text: "Milk", tpnb: "123", quantity: 1 }],
+    });
+    expect(invalid.isError).toBe(true);
+    expect(writes).toEqual([items]);
+  });
 
   it("basketeer_list_set_items needs a confirmToken before replacing the list", async () => {
     const { call, writes } = await connect();

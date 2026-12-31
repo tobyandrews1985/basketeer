@@ -325,11 +325,14 @@ export interface ShoppingListItem {
   checked: boolean | null;
 }
 
-/**
- * A list line Tesco returned without a product id. Free-text items typed into
- * the Tesco app (e.g. "Birthday candles") come back like this. Their text is
- * not available: the GraphQL field that holds it is not known.
- */
+/** A line typed into the Tesco app without selecting a product. */
+export interface ShoppingListTextItem {
+  text: string;
+  quantity: number;
+  checked: boolean | null;
+}
+
+/** A line with neither a product ID nor readable text. */
 export interface UnidentifiedShoppingListItem {
   quantity: number;
   checked: boolean | null;
@@ -339,18 +342,16 @@ export interface ShoppingList {
   id: string;
   /** Null where the operation doesn't return it (item writes). */
   name: string | null;
-  /** Product lines only; lines without a TPNB are in `unidentifiedItems`. */
+  /** Product lines only, for compatibility with TPNB-based callers. */
   items: ShoppingListItem[];
-  /**
-   * Lines with no product id, such as free-text items added in the app. They
-   * can't be written back, so `lists.addItems` refuses a list that has any and
-   * `lists.setItems` removes them. The parser always sets this.
-   */
+  /** Free-text lines in list order. Always populated by the parser. */
+  textItems?: ShoppingListTextItem[];
+  /** Lines that cannot be written back safely. Their presence blocks addItems. */
   unidentifiedItems?: UnidentifiedShoppingListItem[];
   raw: unknown;
 }
 
-/** One line for `lists.setItems` / `lists.addItems`. */
+/** A product line for `lists.setItems` / `lists.addItems`. */
 export interface ShoppingListItemInput {
   /** The product TPNB — see `Product.tpnb` / `SearchResult.tpnb`. */
   tpnb: string;
@@ -358,3 +359,12 @@ export interface ShoppingListItemInput {
   /** Default false. */
   checked?: boolean;
 }
+
+/** Use exactly one of a product TPNB or an unmatched text label. */
+export type ShoppingListLineInput =
+  | ShoppingListItemInput
+  | {
+      text: string;
+      quantity: number;
+      checked?: boolean;
+    };
