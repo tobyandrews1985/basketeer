@@ -775,11 +775,11 @@ export class Basketeer {
   private async deleteShoppingList(listId: string, listType: ShoppingListType): Promise<void> {
     reqListType(listType);
     reqNonEmpty(listId, "listId");
-    const data = await this.listOp<{ deleteShoppingList?: unknown }>(
+    const data = await this.listOp<{ deleteShoppingList?: { __typename?: string } | null }>(
       "DeleteShoppingList",
       deleteShoppingListQuery(listType, listId),
     );
-    if (!data.deleteShoppingList)
+    if (data.deleteShoppingList?.__typename !== "ShoppingList")
       throw new BasketeerError(
         "DeleteShoppingList returned no confirmation; the list may or may not have been deleted. " +
           "Check the Tesco app before retrying.",

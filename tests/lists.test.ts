@@ -353,8 +353,8 @@ describe("lists.create / lists.rename", () => {
   });
 });
 
-// Mocked transport only: the real return type of deleteShoppingList is unknown.
-const DELETED = { body: [{ data: { deleteShoppingList: { __typename: "FakeType" } } }] };
+// Mocked transport only. The schema declares a ShoppingList result.
+const DELETED = { body: [{ data: { deleteShoppingList: { __typename: "ShoppingList" } } }] };
 
 describe("lists.delete", () => {
   it("sends only the delete mutation, with no read first", async () => {
@@ -379,8 +379,10 @@ describe("lists.delete", () => {
   it("surfaces Tesco's error, and never reports an unconfirmed delete as done", async () => {
     const failed = client([{ body: [{ errors: [{ message: "boom" }], data: null }] }]);
     await expect(failed.t.lists.delete(LIST_ID)).rejects.toThrow(/boom/);
-    const empty = client([{ body: [{ data: { deleteShoppingList: null } }] }]);
-    await expect(empty.t.lists.delete(LIST_ID)).rejects.toThrow(/may or may not/);
+    for (const deleteShoppingList of [null, {}, { __typename: "Unexpected" }]) {
+      const empty = client([{ body: [{ data: { deleteShoppingList } }] }]);
+      await expect(empty.t.lists.delete(LIST_ID)).rejects.toThrow(/may or may not/);
+    }
   });
 });
 

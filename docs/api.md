@@ -217,7 +217,7 @@ Quantities are finite numbers `> 0` (Tesco's field is a `Float`). Tesco's input 
 
 It sends only the delete and never reads the list first, so it works while `lists.get()` and `lists.read()` fail, as long as you already have the list id. Afterwards, open the in-store list in the Tesco app so it creates a new one.
 
-> **Unverified return shape.** The `deleteShoppingList(listType, listId)` mutation exists, but what it returns was never recorded, and this wrapper has not been run against a live account. It asks only for `{ __typename }`. If Tesco rejects that selection you get a `GraphQLRequestError`, and the list should be untouched. If the response has no confirmation, it throws a `BasketeerError` and the outcome is unknown: check the app before retrying.
+> Tesco’s schema declares a `ShoppingList` result. The client requests only `__typename` so Tesco can skip loading the list items. If the result is missing or has an unexpected type, the client throws `BasketeerError`. Check the app before retrying because the deletion may have succeeded. The delete operation has only been tested with mocked responses.
 
 ### Store stock (not wrapped)
 
