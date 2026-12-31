@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { program } from "../src/cli.js";
 import { Basketeer } from "../src/client.js";
 import { BasketeerError, NotFoundError } from "../src/errors.js";
 import { MARKETS } from "../src/market.js";
@@ -211,6 +212,16 @@ describe("lists.setItems", () => {
     expect(calls[0]!.body[0].query).toContain("listItems: []");
   });
 
+  it("rejects non-numeric TPNBs before any request (#38)", async () => {
+    const { t, calls } = client([{ body: listBody("shoppingList", []) }]);
+    for (const tpnb of ["Milk", "", "1e5", "-1", "1.5", " 100000001", "100000001\n"]) {
+      const items = [{ tpnb, quantity: 1 }];
+      await expect(t.lists.setItems(LIST_ID, items)).rejects.toThrow(/tpnb must be/);
+      await expect(t.lists.addItems(LIST_ID, items)).rejects.toThrow(/tpnb must be/);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it("rejects bad quantities and empty TPNBs before any request", async () => {
     const { t, calls } = client([{ body: listBody("updateShoppingListItem", []) }]);
     for (const quantity of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
@@ -278,6 +289,17 @@ describe("lists.addItems", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("never writes a non-numeric item already on the list back as a TPNB", async () => {
+    const { t, calls } = client([
+      { body: listBody("shoppingList", [{ id: "Milk", quantity: 1, checked: false }]) },
+      { body: listBody("updateShoppingListItem", []) },
+    ]);
+    await expect(t.lists.addItems(LIST_ID, [{ tpnb: "100000001", quantity: 1 }])).rejects.toThrow(
+      /got "Milk"/,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
   it("validates additions before reading", async () => {
     const { t, calls } = client([{ body: listBody("shoppingList", []) }]);
     await expect(t.lists.addItems(LIST_ID, [{ tpnb: "100000001", quantity: 0 }])).rejects.toThrow(
@@ -329,12 +351,57 @@ describe("lists.create / lists.rename", () => {
       `updateShoppingList(listType: CUSTOM, listId: "${LIST_ID}", name: "Weekly") { id name }`,
     );
   });
+});
 
-  it("does not expose a delete", () => {
-    const { t } = client([{ body: [] }]);
-    expect(Object.keys(t.lists).sort()).toEqual(
-      ["addItems", "create", "get", "read", "rename", "setItems"].sort(),
+// Mocked transport only: the real return type of deleteShoppingList is unknown.
+const DELETED = { body: [{ data: { deleteShoppingList: { __typename: "FakeType" } } }] };
+
+describe("lists.delete", () => {
+  it("sends only the delete mutation, with no read first", async () => {
+    const { t, calls } = client([DELETED]);
+    await expect(t.lists.delete(LIST_ID)).resolves.toBeUndefined();
+    await t.lists.delete('a"b', "CUSTOM");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.body[0].operationName).toBe("DeleteShoppingList");
+    expect(calls[0]!.body[0].query).toContain(
+      `deleteShoppingList(listType: INSTORE, listId: "${LIST_ID}") { __typename }`,
     );
+    expect(calls[1]!.body[0].query).toContain('(listType: CUSTOM, listId: "a\\"b")');
+  });
+
+  it("validates its arguments before any request", async () => {
+    const { t, calls } = client([DELETED]);
+    await expect(t.lists.delete(" ")).rejects.toThrow(RangeError);
+    await expect(t.lists.delete(LIST_ID, "NOPE" as never)).rejects.toThrow(RangeError);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("surfaces Tesco's error, and never reports an unconfirmed delete as done", async () => {
+    const failed = client([{ body: [{ errors: [{ message: "boom" }], data: null }] }]);
+    await expect(failed.t.lists.delete(LIST_ID)).rejects.toThrow(/boom/);
+    const empty = client([{ body: [{ data: { deleteShoppingList: null } }] }]);
+    await expect(empty.t.lists.delete(LIST_ID)).rejects.toThrow(/may or may not/);
+  });
+});
+
+describe("CLI lists delete", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const run = (...args: string[]) =>
+    program.parseAsync(["lists", "delete", LIST_ID, ...args], { from: "user" });
+
+  // One test, in this order: commander keeps option values between parses.
+  it("only warns without --yes, and deletes with it", async () => {
+    const { t, calls } = client([DELETED]);
+    const resume = vi.spyOn(Basketeer, "resume").mockResolvedValue(t);
+    const out = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+
+    await expect(run()).rejects.toThrow(/permanent.*Nothing was deleted.*--yes/);
+    expect(resume).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+
+    await run("--yes");
+    expect(calls.map((c) => c.body[0].operationName)).toEqual(["DeleteShoppingList"]);
+    expect(JSON.parse(String(out.mock.calls[0]![0]))).toMatchObject({ deleted: LIST_ID });
   });
 });
 
@@ -388,5 +455,41 @@ describe("MCP list tools", () => {
 
     await call({ listId: LIST_ID, items, confirm: first.confirmToken });
     expect(writes).toEqual([items]);
+  });
+
+  it.each([
+    ["unreadable", { status: 500, body: [{ errors: [{ message: "internal error" }] }] }],
+    ["readable", { body: listBody("shoppingList", []) }],
+  ])("basketeer_list_delete confirms first, for a list that is %s", async (state, readResponse) => {
+    const { t, calls } = client([readResponse, DELETED]);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await buildServer(t).connect(serverTransport);
+    const mcp = new Client({ name: "test", version: "0.0.0" });
+    await mcp.connect(clientTransport);
+    const call = async (args: Record<string, unknown>) => {
+      const res = (await mcp.callTool({
+        name: "basketeer_list_delete",
+        arguments: { listId: LIST_ID, ...args },
+      })) as unknown as { content: [{ text: string }] };
+      return JSON.parse(res.content[0].text);
+    };
+
+    const first = await call({});
+    expect(first.requiresConfirmation).toBe(true);
+    if (state === "unreadable") {
+      expect(first.current).toBeNull();
+      expect(first.readError).toContain("internal error");
+    } else expect(first.current).toMatchObject({ id: LIST_ID });
+    expect(calls.map((c) => c.body[0].operationName)).toEqual(["GetShoppingList"]);
+
+    expect(await call({ confirm: first.confirmToken })).toEqual({
+      deleted: LIST_ID,
+      listType: "INSTORE",
+    });
+    // The confirmed call goes straight to the delete.
+    expect(calls.map((c) => c.body[0].operationName)).toEqual([
+      "GetShoppingList",
+      "DeleteShoppingList",
+    ]);
   });
 });

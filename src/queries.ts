@@ -342,6 +342,18 @@ export function createShoppingListQuery(listType: string, name: string): string 
 }`;
 }
 
+/**
+ * The return type of `deleteShoppingList` is NOT known (introspection is off and
+ * it was never recorded). `__typename` is valid on any object, interface or
+ * union, and resolves no list data. If Tesco returns a scalar instead, GraphQL
+ * validation should reject the request before it executes, so nothing is deleted.
+ */
+export function deleteShoppingListQuery(listType: string, listId: string): string {
+  return `mutation DeleteShoppingList {
+  deleteShoppingList(listType: ${listType}, listId: ${gqlString(listId)}) { __typename }
+}`;
+}
+
 export function renameShoppingListQuery(listType: string, listId: string, name: string): string {
   return `mutation UpdateShoppingList {
   updateShoppingList(listType: ${listType}, listId: ${gqlString(listId)}, name: ${gqlString(name)}) { id name }

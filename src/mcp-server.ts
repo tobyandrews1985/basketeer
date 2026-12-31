@@ -427,6 +427,41 @@ export function buildServer(client: Basketeer): McpServer {
       }),
   );
 
+  server.tool(
+    "basketeer_list_delete",
+    "RECOVERY ONLY: permanently delete a shopping list that Tesco can no longer read (HTTP 500 " +
+      "product-list.internal.error). Deleting has left the app's 'Default list' unreadable for about " +
+      "1.5 hours, so never use it to empty a working list (use basketeer_list_set_items with []). " +
+      "Works from a list id alone, even if the list can't be read. Two-step: call once to get a " +
+      "confirmToken; ask the user, then call again with confirm set to that token.",
+    { listId: z.string().min(1), listType, confirm: z.string().optional() },
+    { readOnlyHint: false, destructiveHint: true },
+    ({ listId, listType, confirm }) =>
+      run(async () => {
+        const token = confirmToken(`list-delete:${listType ?? "INSTORE"}:${listId}`);
+        if (confirm !== token) {
+          // Best-effort preview: a list that can't be read is the case this tool exists for.
+          const preview = await client.lists.read(listId, listType).then(
+            (current) => ({ current }),
+            (err: unknown) => ({
+              current: null,
+              readError: err instanceof Error ? err.message : String(err),
+            }),
+          );
+          return {
+            requiresConfirmation: true,
+            action: "delete_list",
+            listId,
+            ...preview,
+            confirmToken: token,
+            hint: "This permanently deletes the list. If `current` is not null the list still reads fine and probably should not be deleted. Call again with confirm set to this confirmToken to proceed.",
+          };
+        }
+        await client.lists.delete(listId, listType);
+        return { deleted: listId, listType: listType ?? "INSTORE" };
+      }),
+  );
+
   // --- checkout (boundary: stops at the payment URL) ------------------------
 
   server.tool(

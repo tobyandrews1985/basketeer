@@ -22,7 +22,7 @@ The full surface. For the pitch, quick start, and how it works, see the [README]
 | Discard amend | `orders.discardAmend(no)` | authed | Abandon an open amendment without its handle (e.g. after a restart). |
 | Cancel | `orders.cancel(no)` | authed | Before the cutoff. |
 | Reorder | `orders.lastFulfilled()` → `Order \| null` | authed | Last delivered shop. |
-| Shopping lists | `lists.get / read / addItems / setItems / create / rename` | authed | The app's lists (in-store "Default list"), keyed by TPNB. `setItems` **replaces the whole list**. See [Shopping lists](#shopping-lists). |
+| Shopping lists | `lists.get / read / addItems / setItems / create / rename / delete` | authed | The app's lists (in-store "Default list"), keyed by TPNB. `setItems` **replaces the whole list**; `delete` is for recovery only. See [Shopping lists](#shopping-lists). |
 | Checkout | `checkout()` → `{ basket, url }` | authed | **Stops at the payment URL. Never pays.** |
 
 ## Product images
@@ -204,11 +204,20 @@ await client.lists.rename(list!.id, "Weekly shop");
 | `lists.addItems(listId, items, listType?)` | `ShoppingList` | Two requests: read, `mergeShoppingListItems`, then `setItems`. If the read fails, nothing is written. Not safe under concurrent edits. |
 | `lists.create(name, listType?)` | `ShoppingList` | Throws `GraphQLRequestError` ("List name duplicated") for an existing name. |
 | `lists.rename(listId, name, listType?)` | `ShoppingListSummary` | `updateShoppingList`. |
+| `lists.delete(listId, listType?)` | `void` | `deleteShoppingList`. **Permanent; recovery only.** See [Deleting a broken list](#deleting-a-broken-list). |
 | `mergeShoppingListItems(current, additions)` | `ShoppingListItemInput[]` | Pure helper used by `addItems`. Keeps every current item; an addition to an **unticked** item adds its quantity, to a **ticked** (already bought) item resets the quantity and unticks it, and anything else is appended. `checked: null` counts as unticked. |
+
+TPNBs must be strings of digits. Tesco accepts other values, but writing one (`"Milk"`) is suspected of making a list unreadable, so `setItems` and `addItems` throw `RangeError` before writing. That includes a non-numeric item `addItems` finds already on the list.
 
 Quantities are finite numbers `> 0` (Tesco's field is a `Float`). Tesco's input type names are not discoverable, so arguments are sent as escaped GraphQL literals, not `$variables`.
 
-> **No delete, on purpose.** Tesco has a `deleteShoppingList(listType, listId)` mutation, but basketeer does not expose it. In testing, deleting a list left the account's app "Default list" unreadable (HTTP 500 `vnd.tesco.product-list.internal.error`; the app showed a blank list) for about 1.5 hours. Renaming, clearing, and rewriting the broken list did not fix it; only deleting it and letting the app create a new one did. To empty a list, use `setItems(listId, [])`.
+### Deleting a broken list
+
+`lists.delete(listId, listType?)` is a recovery tool for a list that fails every read with HTTP 500 `vnd.tesco.product-list.internal.error`. **It is permanent and can cause the same problem it fixes:** in testing, deleting a list left the account's app "Default list" unreadable (the app showed a blank list) for about 1.5 hours. Renaming, clearing, and rewriting the broken list did not fix it; only deleting it and letting the app create a new one did. To empty a working list, use `setItems(listId, [])`.
+
+It sends only the delete and never reads the list first, so it works while `lists.get()` and `lists.read()` fail, as long as you already have the list id. Afterwards, open the in-store list in the Tesco app so it creates a new one.
+
+> **Unverified return shape.** The `deleteShoppingList(listType, listId)` mutation exists, but what it returns was never recorded, and this wrapper has not been run against a live account. It asks only for `{ __typename }`. If Tesco rejects that selection you get a `GraphQLRequestError`, and the list should be untouched. If the response has no confirmation, it throws a `BasketeerError` and the outcome is unknown: check the app before retrying.
 
 ### Store stock (not wrapped)
 
@@ -238,6 +247,7 @@ basketeer lists read <listId>
 basketeer lists add <listId> <tpnb> [qty]  # read → merge → write
 basketeer lists create <name>
 basketeer lists rename <listId> <name>
+basketeer lists delete <listId> --yes      # RECOVERY ONLY, permanent; without --yes it only warns
 ```
 
 There is no CLI command for `setItems`, because it replaces the whole list.
@@ -250,6 +260,7 @@ There is no CLI command for `setItems`, because it replaces the whole list.
 | `basketeer_list_read` | `{ listId, listType? }` | Read-only. |
 | `basketeer_list_add_items` | `{ listId, items: [{ tpnb, quantity, checked? }], listType? }` | Read → merge → write. |
 | `basketeer_list_set_items` | `{ listId, items, listType?, confirm? }` | Replaces the whole list. Two-step confirm token; the first call previews the current list. |
+| `basketeer_list_delete` | `{ listId, listType?, confirm? }` | Recovery only, permanent. Two-step confirm token; still works when the list cannot be read. |
 
 ## Markets
 
