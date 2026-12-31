@@ -108,6 +108,8 @@ export interface BasketLine {
   sku: string | null;
   quantity: number;
   unit: string | null;
+  /** Tesco's `weight` for the line, e.g. the chosen size of a catch-weight product; null if absent. */
+  weight?: number | null;
   cost: number | null;
   /**
    * Tesco's `isForSale` for this line in the basket's slot/store context, or

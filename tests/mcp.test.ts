@@ -72,6 +72,7 @@ describe("basket mutation receipts (issue #9)", () => {
     expect(body).toEqual({
       sku: "111",
       quantity: 2,
+      weight: null,
       itemCount: 2,
       guidePrice: 17.14,
       isInAmend: false,
@@ -83,6 +84,7 @@ describe("basket mutation receipts (issue #9)", () => {
     expect(body).toEqual({
       sku: "999",
       quantity: 0,
+      weight: null,
       itemCount: 2,
       guidePrice: 17.14,
       isInAmend: false,

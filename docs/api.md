@@ -11,7 +11,7 @@ The full surface. For the pitch, quick start, and how it works, see the [README]
 | Browse | `browseCategory(facet, opts)` → `SearchPage` | anon | Build `facet` with `categoryFacet("Fresh Food")`. |
 | Favourites | `favourites(opts)` → `SearchPage` | authed | "My usuals". |
 | Nutrition search | `searchByNutrition(q, opts)` → `{ results, hydrated, failed, hasMore }` | anon | Keyword search then bounded hydration + filter. See [Nutrition](#nutrition). |
-| Basket | `basket.get / add / set / remove` → `Basket` | authed | `add` increments; `set` is exact (0 removes). |
+| Basket | `basket.get / add / set / remove` → `Basket` | authed | `add(sku, quantity?, unit?, catchWeight?)` increments; `set(sku, quantity, unit?, catchWeight?)` is exact (0 removes). See [Products sold at set weights](#products-sold-at-set-weights). |
 | Basket (batch) | `basket.update(items, orderId?)` → `BasketUpdateResult` | authed | `{ basket, rejected, unavailable }` — line failures reported, not thrown. |
 | Delivery slots | `slots.list({ start?, end?, type? })` → `Slot[]` | authed | Default window today..+6 days. |
 | Collection slots | `slots.listCollection(opts)` → `Slot[]` | authed | Click-and-collect. |
@@ -44,6 +44,18 @@ Tesco image URLs usually include `h` and `w` query parameters. `resizeImageUrl(u
 ## Catalogue Models
 
 `Product` and `SearchResult` include `quantityRules`, Tesco's product type, weight, increment, bulk-buy, and catch-weight metadata. Ordinary fixed products commonly return zero weights/increments and an empty `catchWeightOptions` array; catch-weight products can return non-zero `averageWeight`, `minWeight`, `maxWeight`, `increment`, and selectable `{ price, weight, default }` options. Missing or malformed scalar values are exposed as `null`.
+
+### Products sold at set weights
+
+Some products, such as meat joints, have `quantityRules.productType` `"CatchWeightProducts"` and are sold at a few fixed sizes. Pass the chosen size as `catchWeight`, and keep `quantity` as the number of pieces:
+
+```ts
+const joint = await client.getProduct("259541778");
+const size = joint.quantityRules.catchWeightOptions.find((o) => o.default);
+if (size) await client.basket.set(joint.sku, 1, "pcs", size.weight);
+```
+
+`basket.add` takes the same argument, `basket.update` items take a `catchWeight` field, and the MCP tool `basketeer_basket_set` takes `weight`. Without it Tesco reports no error but adds nothing, so `add`/`set` throw `LineRejectedError`. `add` sends `catchWeight` with the line's new total quantity; use `set` to change the size of an existing line. `BasketLine.weight` is the weight Tesco returns for the line, or `null`.
 
 ## Ingredients and allergen declarations
 
@@ -277,6 +289,6 @@ Everything thrown is a `BasketeerError` subclass:
 - `RateLimitedError` — `429`/`403`. The client stops rather than retry-storming; back off.
 - `AuthExpiredError` — the session couldn't be refreshed; re-authenticate.
 - `MarketMismatchError` — the session was minted on another market than the client's. Configuration error, never retryable.
-- `LineRejectedError` — Tesco rejected the line passed to `basket.add`/`set`/`remove` (never assume a write succeeded). The batch `basket.update` reports rejections on `.rejected` instead.
+- `LineRejectedError` — Tesco rejected the line passed to `basket.add`/`set`/`remove` (never assume a write succeeded). `add`/`set` also throw it when Tesco reports no error but the line is missing from the returned basket. A line present at a lower quantity than requested does not throw, since Tesco may have applied a purchase limit: check the returned `quantity`. The batch `basket.update` reports rejections on `.rejected` instead.
 - `ItemUnavailableError` — the SKU passed to `basket.add`/`set` is unavailable for the basket's slot/store (`isForSale` false). Tesco accepts it silently then drops it at checkout, so the client rolls the line back and throws this; affected SKUs are on `.skus`. The batch `basket.update` reports these on `.unavailable` instead.
 - `GraphQLRequestError` — a non-auth GraphQL error (full detail on `.errors`; the message is scrubbed).

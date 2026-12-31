@@ -167,6 +167,7 @@ export function parseBasket(v: unknown): Basket {
     sku: id(obj(it.product).id),
     quantity: num(it.quantity) ?? 0,
     unit: str(it.unit),
+    weight: num(it.weight),
     cost: num(it.cost),
     available: bool(obj(it.product).isForSale),
   }));

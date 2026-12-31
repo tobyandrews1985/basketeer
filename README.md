@@ -129,6 +129,9 @@ if (milk) await client.basket.add(milk.sku, 2);     // add 2 (increments the lin
 const usuals = (await client.favourites({ limit: 50 })).results;
 for (const item of usuals.slice(0, 3)) await client.basket.set(item.sku, 1); // 0 removes
 
+// Joints and other products sold at set weights also need the chosen size:
+// await client.basket.set(sku, 1, "pcs", 2.1); // from quantityRules.catchWeightOptions
+
 // 2. Book a delivery slot.
 const slots = await client.slots.list();              // today..+6 days
 const free = slots.find((s) => s.status === "Available");
