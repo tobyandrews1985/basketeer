@@ -257,7 +257,9 @@ await client.lists.addItems(list!.id, [{ tpnb: "100000001", quantity: 2 }]); // 
 const { items } = await client.lists.read(list!.id);                         // [{ tpnb, quantity, checked }]
 ```
 
-`lists.setItems` **replaces the whole list** (anything not sent is removed), so prefer `addItems`. `lists.delete(listId)` is a **recovery tool** for a list Tesco can no longer read (HTTP 500 on every read). It is permanent, and deleting a list has itself left the app's "Default list" unreadable for about 1.5 hours, so [read this first](https://github.com/tobyandrews1985/basketeer/blob/main/docs/api.md#deleting-a-broken-list). Details, plus a product stock field that reports the online delivery store rather than in-store stock: [docs/api.md#shopping-lists](https://github.com/tobyandrews1985/basketeer/blob/main/docs/api.md#shopping-lists).
+`lists.setItems` **replaces the whole list**, including free-text items typed in the app. `lists.read` shows their quantities and tick marks in `unidentifiedItems`. Basketeer can't read or add the text yet. `lists.addItems` stops before writing if it finds any of these items, so they stay on the list.
+
+`lists.delete(listId)` is a **recovery tool** for a list Tesco can no longer read (HTTP 500 on every read). It is permanent, and deleting a list has itself left the app's "Default list" unreadable for about 1.5 hours, so [read this first](https://github.com/tobyandrews1985/basketeer/blob/main/docs/api.md#deleting-a-broken-list). Details, plus a product stock field that reports the online delivery store rather than in-store stock: [docs/api.md#shopping-lists](https://github.com/tobyandrews1985/basketeer/blob/main/docs/api.md#shopping-lists).
 
 ## MCP server (for AI agents)
 

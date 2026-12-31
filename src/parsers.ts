@@ -25,6 +25,7 @@ import type {
   ShoppingListItemInput,
   ShoppingListSummary,
   Slot,
+  UnidentifiedShoppingListItem,
 } from "./models.js";
 import { parseNutrition } from "./nutrition.js";
 
@@ -259,19 +260,25 @@ export function parseShoppingLists(v: unknown): ShoppingListSummary[] {
 
 export function parseShoppingList(v: unknown): ShoppingList {
   const node = obj(v);
-  const items: ShoppingListItem[] = objs(node.items)
-    .filter((it) => it.id != null)
-    .map((it) => ({
-      tpnb: String(it.id),
-      quantity: num(it.quantity) ?? 0,
-      checked: bool(it.checked),
-    }));
-  return { id: id(node.id) ?? "", name: str(node.name), items, raw: v ?? null };
+  const items: ShoppingListItem[] = [];
+  const unidentifiedItems: UnidentifiedShoppingListItem[] = [];
+  // Every line lands in one of the two arrays, even a null one: a line dropped
+  // here would be deleted by addItems' write-back.
+  for (const entry of arr(node.items)) {
+    const it = obj(entry);
+    const line = { quantity: num(it.quantity) ?? 0, checked: bool(it.checked) };
+    // Preserve nonblank IDs verbatim so the write path can reject malformed TPNBs.
+    const tpnb = id(it.id);
+    if (tpnb?.trim()) items.push({ tpnb, ...line });
+    else unidentifiedItems.push(line);
+  }
+  return { id: id(node.id) ?? "", name: str(node.name), items, unidentifiedItems, raw: v ?? null };
 }
 
 /**
  * Merge `additions` into a list's current items, for a read-merge-write
- * (`lists.addItems`). Every current item is kept. An addition for an unticked
+ * (`lists.addItems`). Every current item is kept, but `ShoppingList.unidentifiedItems`
+ * can't be merged: check it is empty before writing the result back. An addition for an unticked
  * item increments its quantity; for a ticked item (already bought) it replaces
  * the quantity and unticks it; otherwise it is appended. `checked: null` (older
  * lists) is treated as unticked. Duplicate TPNBs in `additions` accumulate.

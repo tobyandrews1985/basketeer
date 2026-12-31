@@ -325,11 +325,28 @@ export interface ShoppingListItem {
   checked: boolean | null;
 }
 
+/**
+ * A list line Tesco returned without a product id. Free-text items typed into
+ * the Tesco app (e.g. "Birthday candles") come back like this. Their text is
+ * not available: the GraphQL field that holds it is not known.
+ */
+export interface UnidentifiedShoppingListItem {
+  quantity: number;
+  checked: boolean | null;
+}
+
 export interface ShoppingList {
   id: string;
   /** Null where the operation doesn't return it (item writes). */
   name: string | null;
+  /** Product lines only; lines without a TPNB are in `unidentifiedItems`. */
   items: ShoppingListItem[];
+  /**
+   * Lines with no product id, such as free-text items added in the app. They
+   * can't be written back, so `lists.addItems` refuses a list that has any and
+   * `lists.setItems` removes them. The parser always sets this.
+   */
+  unidentifiedItems?: UnidentifiedShoppingListItem[];
   raw: unknown;
 }
 

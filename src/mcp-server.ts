@@ -385,7 +385,8 @@ export function buildServer(client: Basketeer): McpServer {
   server.tool(
     "basketeer_list_read",
     "Read one shopping list and its items. Item `tpnb` is the product TPNB; `checked` is whether " +
-      "it is ticked off (null on older lists).",
+      "it is ticked off (null on older lists). `unidentifiedItems` are lines with no product id, such as " +
+      "free text typed in the Tesco app; their text is not available.",
     { listId: z.string().min(1).describe("A list id from basketeer_lists_get."), listType },
     { readOnlyHint: true },
     ({ listId, listType }) => run(() => client.lists.read(listId, listType)),
@@ -394,7 +395,8 @@ export function buildServer(client: Basketeer): McpServer {
   server.tool(
     "basketeer_list_add_items",
     "Add items to a shopping list, keeping everything already on it (reads, merges, writes). " +
-      "An unticked item gets the quantity added; a ticked (bought) item is reset to the new quantity and unticked.",
+      "An unticked item gets the quantity added; a ticked (bought) item is reset to the new quantity and unticked. " +
+      "Refuses, changing nothing, if the list has `unidentifiedItems` (free text), as writing would delete them.",
     { listId: z.string().min(1), items: listItems.nonempty(), listType },
     { readOnlyHint: false, destructiveHint: false },
     ({ listId, items, listType }) => run(() => client.lists.addItems(listId, items, listType)),
@@ -420,7 +422,7 @@ export function buildServer(client: Basketeer): McpServer {
             current: await client.lists.read(listId, listType),
             replacement: items,
             confirmToken: token,
-            hint: "This replaces the whole list; items not in `replacement` are removed. Call again with confirm set to this confirmToken to proceed.",
+            hint: "This replaces the whole list; items not in `replacement` are removed, including any `unidentifiedItems` (free text), which can't be restored. Call again with confirm set to this confirmToken to proceed.",
           };
         }
         return client.lists.setItems(listId, items, listType);

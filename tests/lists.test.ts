@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { program } from "../src/cli.js";
 import { Basketeer } from "../src/client.js";
-import { BasketeerError, NotFoundError } from "../src/errors.js";
+import { BasketeerError, NotFoundError, UnidentifiedListItemsError } from "../src/errors.js";
 import { MARKETS } from "../src/market.js";
 import { buildServer, confirmToken } from "../src/mcp-server.js";
 import { mergeShoppingListItems, parseShoppingList, parseShoppingLists } from "../src/parsers.js";
@@ -65,6 +65,27 @@ describe("shopping list parsers", () => {
       { tpnb: "100000001", quantity: 2, checked: false },
       { tpnb: "100000002", quantity: 1, checked: null },
       { tpnb: "100000003", quantity: 0, checked: true },
+    ]);
+    // Lines without a product id are reported, never dropped (issue #37).
+    expect(list.unidentifiedItems).toEqual([
+      { quantity: 9, checked: null },
+      { quantity: 0, checked: null },
+    ]);
+  });
+
+  it("parseShoppingList reports null-id and blank-id lines as unidentifiedItems", () => {
+    const list = parseShoppingList({
+      id: LIST_ID,
+      items: [
+        { id: null, quantity: 1, checked: false },
+        { id: "100000001", quantity: 2, checked: false },
+        { id: "", quantity: 3, checked: true },
+      ],
+    });
+    expect(list.items).toEqual([{ tpnb: "100000001", quantity: 2, checked: false }]);
+    expect(list.unidentifiedItems).toEqual([
+      { quantity: 1, checked: false },
+      { quantity: 3, checked: true },
     ]);
   });
 
@@ -298,6 +319,35 @@ describe("lists.addItems", () => {
       /got "Milk"/,
     );
     expect(calls).toHaveLength(1);
+  });
+
+  it("does not turn a malformed ID into a numeric TPNB on write-back", async () => {
+    const { t, calls } = client([
+      { body: listBody("shoppingList", [{ id: " 100000001", quantity: 1 }]) },
+    ]);
+    await expect(t.lists.addItems(LIST_ID, [{ tpnb: "100000001", quantity: 1 }])).rejects.toThrow(
+      /tpnb must be/,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  it("never writes when the list has free-text items (would delete them)", async () => {
+    const { t, calls } = client([
+      {
+        body: listBody("shoppingList", [
+          { id: "100000001", quantity: 2, checked: false },
+          { id: null, quantity: 1, checked: false },
+          { id: null, quantity: 1, checked: true },
+        ]),
+      },
+      { body: listBody("updateShoppingListItem", []) },
+    ]);
+    const err = await t.lists
+      .addItems(LIST_ID, [{ tpnb: "100000002", quantity: 1 }])
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UnidentifiedListItemsError);
+    expect(err).toMatchObject({ count: 2 });
+    expect(calls.map((c) => c.body[0].operationName)).toEqual(["GetShoppingList"]);
   });
 
   it("validates additions before reading", async () => {
