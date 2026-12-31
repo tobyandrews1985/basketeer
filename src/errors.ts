@@ -65,11 +65,15 @@ function scrubSecrets(s: string): string {
     .replace(/(OAuth\.[A-Za-z]+|_abck|bm_[a-z]+)=[^;\s]+/gi, "$1=«redacted»");
 }
 
-/** A basket line update was rejected by Tesco (updates.items[].successful === false). */
+/**
+ * Tesco did not apply a basket line: either it said so
+ * (`updates.items[].successful === false`), or it reported no error but the line
+ * passed to `basket.add`/`set` is absent from the returned basket.
+ */
 export class LineRejectedError extends BasketeerError {
   readonly lineId: string;
-  constructor(lineId: string) {
-    super(`Tesco rejected basket line ${lineId}`);
+  constructor(lineId: string, message = `Tesco rejected basket line ${lineId}`) {
+    super(message);
     this.lineId = lineId;
   }
 }

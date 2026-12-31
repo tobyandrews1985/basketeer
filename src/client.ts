@@ -107,6 +107,13 @@ export interface BasketItemInput {
   id: string;
   newValue: number;
   newUnitChoice?: string;
+  /**
+   * Chosen size in kg for a product sold at set weights (`productType`
+   * `"CatchWeightProducts"`), from `quantityRules.catchWeightOptions[].weight`.
+   * `newValue` stays the number of pieces. Tesco silently ignores a new line for
+   * such a product when this is missing.
+   */
+  catchWeight?: number;
   adjustment?: boolean;
   substitutionOption?: string;
 }
@@ -124,6 +131,12 @@ function reqInt(v: number | undefined, name: string, min: number): void {
  */
 function reqQty(v: number, name: string): void {
   if (!Number.isFinite(v) || v < 0) throw new RangeError(`${name} must be a finite number >= 0`);
+}
+
+/** Guard for an optional catch weight: finite and > 0, for the same reason as {@link reqQty}. */
+function reqCatchWeight(v: number | undefined): void {
+  if (v !== undefined && (!Number.isFinite(v) || v <= 0))
+    throw new RangeError("catchWeight must be a finite number > 0");
 }
 
 function reqListType(v: string): void {
@@ -149,6 +162,7 @@ function normaliseItem(item: BasketItemInput): Record<string, unknown> {
     id: String(item.id),
     newValue: item.newValue,
     newUnitChoice: item.newUnitChoice ?? "pcs",
+    ...(item.catchWeight !== undefined && { catchWeight: item.catchWeight }),
     substitutionOption: item.substitutionOption ?? "FindSuitableAlternative",
   };
 }
@@ -162,8 +176,8 @@ export interface Amendment {
   readonly orderNo: string;
   /** The order's working basket while amending. */
   get(): Promise<Basket>;
-  /** Set a line to an exact quantity (0 removes) on the amended order. */
-  set(sku: string, quantity: number, unit?: string): Promise<Basket>;
+  /** Set a line to an exact quantity (0 removes) on the amended order. Same arguments as `basket.set`. */
+  set(sku: string, quantity: number, unit?: string, catchWeight?: number): Promise<Basket>;
   /** Remove a line from the amended order. */
   remove(sku: string): Promise<Basket>;
   /** Abandon the amendment, leaving the order unchanged. */
@@ -377,18 +391,32 @@ export class Basketeer {
      * Increment the line for `sku` by `quantity` (default 1). Reads the current
      * quantity first, so it costs an extra request and is not safe under
      * concurrent edits — use `set` for exact, idempotent quantities.
+     *
+     * `catchWeight` is the chosen size for a product sold at set weights (see
+     * {@link BasketItemInput.catchWeight}). It is sent with the line's new total
+     * quantity, so to change the size of an existing line use `set`.
      */
-    add: async (sku: string, quantity = 1, unit = "pcs"): Promise<Basket> => {
+    add: async (sku: string, quantity = 1, unit = "pcs", catchWeight?: number): Promise<Basket> => {
       if (!Number.isInteger(quantity) || quantity < 1)
         throw new RangeError("quantity must be an integer >= 1");
+      reqCatchWeight(catchWeight);
       const current = (await this.getBasket()).items.find((i) => i.sku === sku)?.quantity ?? 0;
-      return this.updateLine({ id: sku, newValue: current + quantity, newUnitChoice: unit });
+      return this.updateLine({
+        id: sku,
+        newValue: current + quantity,
+        newUnitChoice: unit,
+        catchWeight,
+      });
     },
-    /** Set the line for `sku` to an exact `quantity` (0 removes it). */
-    set: (sku: string, quantity: number, unit = "pcs"): Promise<Basket> => {
+    /**
+     * Set the line for `sku` to an exact `quantity` (0 removes it). For a product
+     * sold at set weights, `quantity` is the number of pieces and `catchWeight`
+     * the chosen size (see {@link BasketItemInput.catchWeight}).
+     */
+    set: (sku: string, quantity: number, unit = "pcs", catchWeight?: number): Promise<Basket> => {
       if (!Number.isInteger(quantity) || quantity < 0)
         throw new RangeError("quantity must be an integer >= 0");
-      return this.updateLine({ id: sku, newValue: quantity, newUnitChoice: unit });
+      return this.updateLine({ id: sku, newValue: quantity, newUnitChoice: unit, catchWeight });
     },
     /** Remove `sku` from the basket. */
     remove: (sku: string): Promise<Basket> => this.updateLine({ id: sku, newValue: 0 }),
@@ -416,6 +444,15 @@ export class Basketeer {
     const { basket, rejected, unavailable } = await this.updateBasket([item]);
     if (rejected.length) throw new LineRejectedError(rejected.join(", "));
     if (unavailable.length) throw new ItemUnavailableError(unavailable);
+    // Tesco can ignore a line without reporting a failure (e.g. a catch-weight
+    // product sent without its weight). Only a wholly absent line is an error:
+    // a lower quantity than requested may be Tesco applying a purchase limit.
+    if (item.newValue > 0 && !basket.items.some((l) => l.sku === String(item.id) && l.quantity > 0))
+      throw new LineRejectedError(
+        item.id,
+        `Tesco reported no error but basket line ${item.id} is not in the basket. ` +
+          "If the product is sold at set weights, pass a weight from quantityRules.catchWeightOptions",
+      );
     return basket;
   }
 
@@ -423,7 +460,10 @@ export class Basketeer {
     items: BasketItemInput[],
     orderId?: string,
   ): Promise<BasketUpdateResult> {
-    for (const item of items) reqQty(item.newValue, "quantity");
+    for (const item of items) {
+      reqQty(item.newValue, "quantity");
+      reqCatchWeight(item.catchWeight);
+    }
     const variables: Record<string, unknown> = { items: items.map(normaliseItem) };
     if (orderId !== undefined) variables.orderId = orderId;
     const data = await this.transport.execute<{ basket?: Raw }>({
@@ -500,7 +540,7 @@ export class Basketeer {
     return {
       orderNo,
       get: () => this.getBasket(),
-      set: (sku, quantity, unit) => this.basket.set(sku, quantity, unit),
+      set: (sku, quantity, unit, catchWeight) => this.basket.set(sku, quantity, unit, catchWeight),
       remove: (sku) => this.basket.remove(sku),
       discard: () => this.discardAmend(orderNo),
     };

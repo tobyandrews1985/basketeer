@@ -81,9 +81,11 @@ function selectParam(fields: readonly string[]) {
  * stays one `basketeer_basket_get` call away.
  */
 function receipt(basket: Basket, sku: string) {
+  const line = basket.items.find((i) => i.sku === sku);
   return {
     sku,
-    quantity: basket.items.find((i) => i.sku === sku)?.quantity ?? 0,
+    quantity: line?.quantity ?? 0,
+    weight: line?.weight ?? null,
     itemCount: basket.items.length,
     guidePrice: basket.guidePrice,
     isInAmend: basket.isInAmend,
@@ -210,9 +212,19 @@ export function buildServer(client: Basketeer): McpServer {
     {
       sku: z.string().describe("The product SKU (tpnc) to set."),
       quantity: z.number().int().nonnegative().describe("Exact quantity to set; 0 removes."),
+      weight: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "Chosen size in kg, required to add a product sold at set weights (productType " +
+            "'CatchWeightProducts'): one of quantityRules.catchWeightOptions[].weight from " +
+            "basketeer_product. quantity is then the number of pieces. Omit for other products.",
+        ),
     },
     { readOnlyHint: false, destructiveHint: true },
-    ({ sku, quantity }) => run(async () => receipt(await client.basket.set(sku, quantity), sku)),
+    ({ sku, quantity, weight }) =>
+      run(async () => receipt(await client.basket.set(sku, quantity, undefined, weight), sku)),
   );
 
   server.tool(

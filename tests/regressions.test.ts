@@ -152,7 +152,7 @@ describe("basket write returns a full-fidelity basket", () => {
             isInAmend: true,
             amendExpiry: "2026-06-05T22:00:00Z",
             shoppingMethod: "delivery",
-            items: [],
+            items: [{ id: "L1", quantity: 1, product: { id: "111", isForSale: true } }],
             updates: { items: [] },
           },
         },

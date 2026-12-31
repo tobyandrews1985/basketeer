@@ -129,6 +129,9 @@ if (milk) await client.basket.add(milk.sku, 2);     // add 2 (increments the lin
 const usuals = (await client.favourites({ limit: 50 })).results;
 for (const item of usuals.slice(0, 3)) await client.basket.set(item.sku, 1); // 0 removes
 
+// Joints and other products sold at set weights also need the chosen size:
+// await client.basket.set(sku, 1, "pcs", 2.1); // from quantityRules.catchWeightOptions
+
 // 2. Book a delivery slot.
 const slots = await client.slots.list();              // today..+6 days
 const free = slots.find((s) => s.status === "Available");
@@ -286,6 +289,7 @@ basketeer products 254946995 282822189 # batch detail lookup (up to 15 unique SK
 basketeer nutrition 292990463        # normalized macros + micros for a product
 basketeer favourites
 basketeer basket add 258114107 1     # increment;  basket set <sku> <qty> for exact
+basketeer basket set 259541778 1 --weight 2.1 # a joint sold at set weights: pick a size
 basketeer slots                      # --collection for click-and-collect
 basketeer orders list
 basketeer lists get                  # the app's shopping lists; lists read <id>, lists add <id> <tpnb> [qty]

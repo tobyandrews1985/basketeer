@@ -246,6 +246,12 @@ program
 
 const basket = program.command("basket").description("Inspect and edit the basket.");
 
+const weightOption = () =>
+  new Option(
+    "--weight <kg>",
+    "chosen size for a product sold at set weights (from quantityRules.catchWeightOptions)",
+  ).argParser(positiveNumber);
+
 basket
   .command("get")
   .description("Show the current basket.")
@@ -259,9 +265,10 @@ basket
   .description("Add <qty> (default 1) of a product to the basket (increments the line).")
   .argument("<sku>", "product SKU / tpnc")
   .argument("[qty]", "quantity to add", nonNegativeInt, 1)
-  .action(async (sku: string, qty: number) => {
+  .addOption(weightOption())
+  .action(async (sku: string, qty: number, opts: { weight?: number }) => {
     const client = await authedClient();
-    emit(await client.basket.add(sku, qty));
+    emit(await client.basket.add(sku, qty, undefined, opts.weight));
   });
 
 basket
@@ -269,9 +276,10 @@ basket
   .description("Set a basket line to an exact quantity (0 removes it).")
   .argument("<sku>", "product SKU / tpnc")
   .argument("<qty>", "exact quantity", nonNegativeInt)
-  .action(async (sku: string, qty: number) => {
+  .addOption(weightOption())
+  .action(async (sku: string, qty: number, opts: { weight?: number }) => {
     const client = await authedClient();
-    emit(await client.basket.set(sku, qty));
+    emit(await client.basket.set(sku, qty, undefined, opts.weight));
   });
 
 basket
