@@ -267,8 +267,9 @@ export function parseShoppingList(v: unknown): ShoppingList {
   for (const entry of arr(node.items)) {
     const it = obj(entry);
     const line = { quantity: num(it.quantity) ?? 0, checked: bool(it.checked) };
-    const tpnb = it.id == null ? "" : String(it.id).trim();
-    if (tpnb) items.push({ tpnb, ...line });
+    // Preserve nonblank IDs verbatim so the write path can reject malformed TPNBs.
+    const tpnb = id(it.id);
+    if (tpnb?.trim()) items.push({ tpnb, ...line });
     else unidentifiedItems.push(line);
   }
   return { id: id(node.id) ?? "", name: str(node.name), items, unidentifiedItems, raw: v ?? null };

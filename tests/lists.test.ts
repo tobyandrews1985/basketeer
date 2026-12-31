@@ -321,6 +321,16 @@ describe("lists.addItems", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("does not turn a malformed ID into a numeric TPNB on write-back", async () => {
+    const { t, calls } = client([
+      { body: listBody("shoppingList", [{ id: " 100000001", quantity: 1 }]) },
+    ]);
+    await expect(t.lists.addItems(LIST_ID, [{ tpnb: "100000001", quantity: 1 }])).rejects.toThrow(
+      /tpnb must be/,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
   it("never writes when the list has free-text items (would delete them)", async () => {
     const { t, calls } = client([
       {
