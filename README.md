@@ -262,7 +262,7 @@ if (list) {
 }
 ```
 
-To copy a shopping list, run `basketeer lists add-text <listId> "Milk" "Birthday candles"` or paste a quoted multiline list. Each nonblank line becomes a separate entry. Free-text support has been checked against Tesco's schema and mocked responses. A live app and scanner check is still outstanding.
+To copy a shopping list, run `basketeer lists add-text <listId> "Milk" "Birthday candles"` or paste a quoted multiline list. Each nonblank line becomes a separate entry. [A live test](https://github.com/tobyandrews1985/basketeer/issues/37#issuecomment-8254320360) confirmed that the CLI reads labels and tick marks from the app and appends new labels without losing existing items. Display on handheld scanners remains unverified.
 
 `lists.setItems` **replaces the whole list**, including text items. Prefer `lists.addItems`, which stops before writing if it encounters a line it can't identify.
 
