@@ -183,7 +183,7 @@ This is a client-side heuristic, not a Tesco "orders after" facility. Custom `co
 - **Free-text items** appear in `textItems` as `{ text, quantity, checked }`. Product lines stay in `items`. Use exactly one of `text` or `tpnb` in each input. Text must contain a non-whitespace character.
 - **Unidentified items** have no usable product ID or text, or conflicting identifiers. `lists.addItems` throws `UnidentifiedListItemsError` before writing if any are present. `lists.setItems` removes them.
 
-The read selection uses `item { ... on ItemTypeString { value } }`. A text input sends `textValue` in `ShoppingListItems` and omits `tpnb`. Tesco’s schema validated both shapes. Tests use mocked responses, and display in the app and scanner still needs live verification. If the write response omits a submitted label, the SDK throws `BasketeerError`. Check the app before retrying because the list may already have changed.
+The read selection uses `item { ... on ItemTypeString { value } }`. A text input sends `textValue` in `ShoppingListItems` and omits `tpnb`. [Live testing](https://github.com/tobyandrews1985/basketeer/issues/37#issuecomment-8254320360) confirmed that the CLI reads labels and tick marks from the app and appends new labels while preserving existing entries. Display on handheld scanners remains unverified. If the write response omits a submitted label, the SDK throws `BasketeerError`. Check the app before retrying because the list may already have changed.
 
 ```ts
 const lists = await client.lists.get();                         // [{ id, name }]
@@ -224,7 +224,7 @@ Quantities are finite numbers `> 0` (Tesco's field is a `Float`). The client sen
 
 It sends only the delete and never reads the list first, so it works while `lists.get()` and `lists.read()` fail, as long as you already have the list id. Afterwards, open the in-store list in the Tesco app so it creates a new one.
 
-> Tesco’s schema declares a `ShoppingList` result. The client requests only `__typename` so Tesco can skip loading the list items. If the result is missing or has an unexpected type, the client throws `BasketeerError`. Check the app before retrying because the deletion may have succeeded. The delete operation has only been tested with mocked responses.
+> Tesco’s schema declares a `ShoppingList` result. The client requests only `__typename` so Tesco can skip loading the list items. If the result is missing or has an unexpected type, the client throws `BasketeerError`. Check the app before retrying because the deletion may have succeeded. [One user](https://github.com/tobyandrews1985/basketeer/issues/37#issuecomment-8254320360) reported that Tesco recreated their default list within minutes of deleting a corrupted list. Recovery times can vary.
 
 ### Store stock (not wrapped)
 
