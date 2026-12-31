@@ -55,7 +55,7 @@ const size = joint.quantityRules.catchWeightOptions.find((o) => o.default);
 if (size) await client.basket.set(joint.sku, 1, "pcs", size.weight);
 ```
 
-`basket.add` takes the same argument, `basket.update` items take a `catchWeight` field, and the MCP tool `basketeer_basket_set` takes `weight`. Without it Tesco reports no error but adds nothing, so `add`/`set` throw `LineRejectedError`. `add` sends `catchWeight` with the line's new total quantity; use `set` to change the size of an existing line. `BasketLine.weight` is the weight Tesco returns for the line, or `null`.
+`basket.add` takes the same argument, `basket.update` items take a `catchWeight` field, the MCP tool `basketeer_basket_set` takes `weight`, and the CLI's `basket add`/`basket set` take `--weight <kg>`. Without it Tesco reports no error but adds nothing, so `add`/`set` throw `LineRejectedError`. `add` sends `catchWeight` with the line's new total quantity; use `set` to change the size of an existing line. `BasketLine.weight` is the weight Tesco returns for the line, or `null`.
 
 ## Ingredients and allergen declarations
 

@@ -289,6 +289,7 @@ basketeer products 254946995 282822189 # batch detail lookup (up to 15 unique SK
 basketeer nutrition 292990463        # normalized macros + micros for a product
 basketeer favourites
 basketeer basket add 258114107 1     # increment;  basket set <sku> <qty> for exact
+basketeer basket set 259541778 1 --weight 2.1 # a joint sold at set weights: pick a size
 basketeer slots                      # --collection for click-and-collect
 basketeer orders list
 basketeer lists get                  # the app's shopping lists; lists read <id>, lists add <id> <tpnb> [qty]

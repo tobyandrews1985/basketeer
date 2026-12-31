@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
@@ -95,6 +100,56 @@ describe("catch-weight basket lines (issue #39)", () => {
       catchWeight: 2.1,
     });
     expect(JSON.parse(res.content[0].text)).toMatchObject({ quantity: 1, weight: 2.1 });
+  });
+});
+
+describe("CLI --weight (issue #39)", () => {
+  /** Run the real CLI with a fake session in a temp home and `fetch` stubbed out; returns the lines sent. */
+  function runCli(...args: string[]): Record<string, unknown>[] {
+    const home = mkdtempSync(join(tmpdir(), "basketeer-cli-"));
+    try {
+      mkdirSync(join(home, ".basketeer"));
+      writeFileSync(join(home, ".basketeer", "session.json"), JSON.stringify(SESSION));
+      // Echo the sent lines back on the basket, where the CLI prints them under `raw`.
+      const preload = `globalThis.fetch = async (_url, init) => {
+        const items = JSON.parse(init.body)[0].variables.items ?? [];
+        const lines = items.map((i) => ({ quantity: i.newValue, product: { id: i.id }, sent: i }));
+        return new Response(JSON.stringify([{ data: { basket: { items: lines } } }]));
+      };`;
+      const output = execFileSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "--import",
+          `data:text/javascript,${encodeURIComponent(preload)}`,
+          fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
+          "basket",
+          ...args,
+        ],
+        {
+          cwd: fileURLToPath(new URL("..", import.meta.url)),
+          encoding: "utf8",
+          timeout: 10_000,
+          env: { ...process.env, HOME: home, USERPROFILE: home, TESCO_MARKET: "uk" },
+          stdio: "pipe",
+        },
+      );
+      return JSON.parse(output).raw.items.map((l: { sent: unknown }) => l.sent);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  it.each(["add", "set"])("basket %s sends --weight as catchWeight", (command) => {
+    expect(runCli(command, SKU, "1", "--weight", "2.1")).toEqual([
+      expect.objectContaining({ id: SKU, newValue: 1, newUnitChoice: "pcs", catchWeight: 2.1 }),
+    ]);
+  });
+
+  it("omits catchWeight without --weight, and rejects a zero weight", () => {
+    expect(runCli("set", SKU, "1")[0]).not.toHaveProperty("catchWeight");
+    expect(() => runCli("set", SKU, "1", "--weight", "0")).toThrow(/must be a number > 0/);
   });
 });
 
