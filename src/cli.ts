@@ -82,7 +82,8 @@ export function authArg(value: string): AuthBackendKind {
   }
 }
 
-const program = new Command();
+/** Exported for tests; argv is only parsed when run as a binary. */
+export const program = new Command();
 program
   .name("basketeer")
   .description("Typed CLI for Tesco grocery automation (basketeer).")
@@ -409,6 +410,31 @@ lists
   .action(async (listId: string, name: string, opts: { type: ShoppingListType }) => {
     const client = await authedClient();
     emit(await client.lists.rename(listId, name, opts.type));
+  });
+
+const LIST_DELETE_WARNING =
+  "Deleting a list is permanent and is meant only for a list Tesco can no longer read. " +
+  'It has left the app\'s "Default list" unreadable for about 1.5 hours.';
+
+lists
+  .command("delete")
+  .description(`RECOVERY ONLY: permanently delete a list. ${LIST_DELETE_WARNING}`)
+  .argument("<listId>", "id of the broken list (it is not read first)")
+  .option("--yes", "confirm the permanent delete; without it nothing is sent")
+  .addOption(listTypeOption())
+  .action(async (listId: string, opts: { yes?: boolean; type: ShoppingListType }) => {
+    if (!opts.yes)
+      throw new Error(
+        `${LIST_DELETE_WARNING} Nothing was deleted. ` +
+          `To delete ${opts.type} list ${listId}, run the command again with --yes.`,
+      );
+    const client = await authedClient();
+    await client.lists.delete(listId, opts.type);
+    emit({
+      deleted: listId,
+      listType: opts.type,
+      note: "Open the in-store list in the Tesco app so it creates a new one. It may be unreadable for a while.",
+    });
   });
 
 // --- checkout ---------------------------------------------------------------

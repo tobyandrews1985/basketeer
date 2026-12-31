@@ -342,6 +342,13 @@ export function createShoppingListQuery(listType: string, name: string): string 
 }`;
 }
 
+/** Tesco returns ShoppingList. Request only its type so a broken list need not resolve its items. */
+export function deleteShoppingListQuery(listType: string, listId: string): string {
+  return `mutation DeleteShoppingList {
+  deleteShoppingList(listType: ${listType}, listId: ${gqlString(listId)}) { __typename }
+}`;
+}
+
 export function renameShoppingListQuery(listType: string, listId: string, name: string): string {
   return `mutation UpdateShoppingList {
   updateShoppingList(listType: ${listType}, listId: ${gqlString(listId)}, name: ${gqlString(name)}) { id name }

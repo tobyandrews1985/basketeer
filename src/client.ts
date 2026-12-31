@@ -57,6 +57,7 @@ import {
   COLLECTION_SLOTS,
   createShoppingListQuery,
   DELIVERY_SLOTS,
+  deleteShoppingListQuery,
   FULFILMENT,
   GET_BASKET,
   GET_CATEGORY_PRODUCTS,
@@ -149,9 +150,13 @@ function reqNonEmpty(v: string, name: string): void {
     throw new RangeError(`${name} must be a non-empty string`);
 }
 
-/** A list line: non-empty TPNB, finite quantity > 0 (fractional allowed for loose items). */
+/** A list line: numeric TPNB, finite quantity > 0 (fractional allowed for loose items). */
 function reqListItem(item: ShoppingListItemInput): void {
-  reqNonEmpty(item.tpnb, "tpnb");
+  // Tesco accepts a non-numeric tpnb, but one is suspected of leaving a list unreadable (#38).
+  if (typeof item.tpnb !== "string" || !/^\d+$/.test(item.tpnb))
+    throw new RangeError(
+      `tpnb must be a string of digits (Product.tpnb), got ${JSON.stringify(item.tpnb)}`,
+    );
   if (!Number.isFinite(item.quantity) || item.quantity <= 0)
     throw new RangeError("quantity must be a finite number > 0");
 }
@@ -619,7 +624,7 @@ export class Basketeer {
    * The account's Tesco shopping lists. The app's in-store list is the
    * `INSTORE` list named "Default list". `locationUuid` is accepted but appears to be ignored.
    * Items are keyed by product **TPNB**, not the tpnc `sku`. Every op defaults
-   * to `listType: "INSTORE"`. There is deliberately no delete — see docs/api.md.
+   * to `listType: "INSTORE"`.
    */
   readonly lists = {
     /** The account's lists of one type (default INSTORE), as `{ id, name }`. */
@@ -667,6 +672,16 @@ export class Basketeer {
       name: string,
       listType: ShoppingListType = "INSTORE",
     ): Promise<ShoppingListSummary> => this.renameShoppingList(listId, name, listType),
+    /**
+     * **Recovery tool: permanently deletes a list.** For a list Tesco can no
+     * longer read (HTTP 500 `vnd.tesco.product-list.internal.error`). Deleting
+     * a list has itself left the app's "Default list" unreadable for about 1.5
+     * hours, so to empty a working list use `setItems(listId, [])` instead.
+     * Sends only the delete: it never reads the list first, so an id you
+     * already have is enough. See docs/api.md#deleting-a-broken-list.
+     */
+    delete: (listId: string, listType: ShoppingListType = "INSTORE"): Promise<void> =>
+      this.deleteShoppingList(listId, listType),
   };
 
   private listOp<T>(operationName: string, query: string): Promise<T> {
@@ -755,6 +770,20 @@ export class Basketeer {
     if (!data.updateShoppingList) throw new BasketeerError("UpdateShoppingList returned no list");
     const list = parseShoppingList(data.updateShoppingList);
     return { id: list.id || listId, name: list.name ?? name };
+  }
+
+  private async deleteShoppingList(listId: string, listType: ShoppingListType): Promise<void> {
+    reqListType(listType);
+    reqNonEmpty(listId, "listId");
+    const data = await this.listOp<{ deleteShoppingList?: { __typename?: string } | null }>(
+      "DeleteShoppingList",
+      deleteShoppingListQuery(listType, listId),
+    );
+    if (data.deleteShoppingList?.__typename !== "ShoppingList")
+      throw new BasketeerError(
+        "DeleteShoppingList returned no confirmation; the list may or may not have been deleted. " +
+          "Check the Tesco app before retrying.",
+      );
   }
 
   // --- checkout (boundary: pure HTTP up to payment) -------------------------
